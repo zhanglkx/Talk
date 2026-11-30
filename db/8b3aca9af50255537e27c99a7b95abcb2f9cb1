@@ -1,0 +1,31 @@
+docs/plan/W02-报销单草稿.md
+  s_bce5edc95ed0e6::t_ff1d8e2ac102fc 247
+apps/api/src/common/validation/text.ts
+  s_5be0da218922c8::t_6c57d1b68c14df 6-7
+apps/api/src/modules/expense-types/dto/create-expense-type.dto.ts
+  s_5be0da218922c8::t_4624f0c1093c78 2-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.52-trip",
+  "base_commit_sha": "db8b3aca9af50255537e27c99a7b95abcb2f9cb1",
+  "prompts": {},
+  "sessions": {
+    "s_5be0da218922c8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ef517afd-c337-422f-b92e-301ea3cb54b0",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_bce5edc95ed0e6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22afc-2cdb-78f0-9e0a-f1092bdd12a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
