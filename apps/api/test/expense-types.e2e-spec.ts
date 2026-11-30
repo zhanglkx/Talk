@@ -46,7 +46,7 @@ describe('ExpenseTypesController (e2e)', () => {
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.body).toStrictEqual({
-      code: 'EXPENSE_TYPE_NOT_FOUND',
+      code: 40401,
       message: '报销类型不存在',
       requestId,
     })
@@ -60,7 +60,7 @@ describe('ExpenseTypesController (e2e)', () => {
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.body).toStrictEqual({
-      code: 'VALIDATION_ERROR',
+      code: 400,
       message: expect.stringMatching(/\S/),
       requestId,
     })
@@ -84,7 +84,7 @@ describe('ExpenseTypesController (e2e)', () => {
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.body).toStrictEqual({
-      code: 'VALIDATION_ERROR',
+      code: 400,
       message: '请求参数不合法',
       requestId,
       fieldErrors: [amountError, reasonError],
@@ -123,16 +123,20 @@ describe('ExpenseTypesController (e2e)', () => {
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.body).toMatchObject({
-      code: 'EXPENSE_TYPE_NAME_TAKEN',
+      code: 40901,
       message: '名称已存在',
       requestId,
     })
   })
 
-  it('服务抛出未指定业务码的 409 时返回通用冲突码', async () => {
-    vi.spyOn(app.get(ExpenseTypesService), 'create').mockRejectedValueOnce(
-      new ConflictException('操作冲突'),
-    )
+  it.each([
+    { scenario: '缺失', exception: new ConflictException('操作冲突') },
+    {
+      scenario: '字符串',
+      exception: new ConflictException({ code: '40901', message: '操作冲突' }),
+    },
+  ])('业务码为「$scenario」时，409 返回通用冲突码', async ({ exception }) => {
+    vi.spyOn(app.get(ExpenseTypesService), 'create').mockRejectedValueOnce(exception)
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/expense-types')
@@ -141,7 +145,7 @@ describe('ExpenseTypesController (e2e)', () => {
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
-    expect(response.body).toMatchObject({ code: 'CONFLICT', message: '操作冲突', requestId })
+    expect(response.body).toMatchObject({ code: 409, message: '操作冲突', requestId })
   })
 
   it.each([
@@ -156,7 +160,7 @@ describe('ExpenseTypesController (e2e)', () => {
     expect(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.text).not.toContain(error.message)
     expect(response.body).toStrictEqual({
-      code: 'INTERNAL_ERROR',
+      code: 500,
       message: expect.stringMatching(/\S/),
       requestId,
     })

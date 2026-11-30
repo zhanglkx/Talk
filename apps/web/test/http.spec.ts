@@ -48,7 +48,7 @@ describe('公共 HTTP 请求契约', () => {
     if (path === '/field-errors') {
       response.setHeader('X-Request-Id', 'header-request-id')
       return json(response, 400, {
-        code: 'VALIDATION_ERROR',
+        code: 400,
         message: '请求参数有误',
         requestId: 'header-request-id',
         fieldErrors: [
@@ -59,7 +59,7 @@ describe('公共 HTTP 请求契约', () => {
     }
     if (path === '/invalid-field-errors') {
       return json(response, 400, {
-        code: 'VALIDATION_ERROR',
+        code: 400,
         message: '请求参数有误',
         fieldErrors: [
           { path: ['reason'], message: '请填写事由' },
@@ -73,11 +73,11 @@ describe('公共 HTTP 请求契约', () => {
         fieldErrors: [{ path: ['reason'], message: 'fictional internal detail' }],
       })
     }
-    if (path === '/business-error') {
+    if (path === '/business-error' || path === '/string-business-code') {
       response.setHeader('X-Request-Id', 'header-request-id')
-      return json(response, 422, {
-        code: 'EXPENSE_TYPE_INVALID',
-        message: '报销类型无效',
+      return json(response, 409, {
+        code: path === '/business-error' ? 40901 : '40901',
+        message: '名称已存在',
         requestId: 'body-request-id',
       })
     }
@@ -233,13 +233,22 @@ describe('公共 HTTP 请求契约', () => {
     })
   })
 
-  it('保留业务错误码，优先使用响应头里的请求编号', async () => {
+  it('保留数字业务错误码，优先使用响应头里的请求编号', async () => {
     await expect(client.get('/business-error')).rejects.toMatchObject({
       kind: 'http',
-      status: 422,
-      code: 'EXPENSE_TYPE_INVALID',
-      message: '报销类型无效',
+      status: 409,
+      code: 40901,
+      message: '名称已存在',
       requestId: 'header-request-id',
+    })
+  })
+
+  it('服务返回字符串错误码时保留 HTTP 状态和错误提示', async () => {
+    await expect(client.get('/string-business-code')).rejects.toMatchObject({
+      kind: 'http',
+      status: 409,
+      code: undefined,
+      message: '名称已存在',
     })
   })
 
@@ -249,7 +258,7 @@ describe('公共 HTTP 请求契约', () => {
     expect(error).toMatchObject({
       kind: 'http',
       status: 400,
-      code: 'VALIDATION_ERROR',
+      code: 400,
       message: '请求参数有误',
       requestId: 'header-request-id',
     })

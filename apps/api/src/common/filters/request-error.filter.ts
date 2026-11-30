@@ -11,28 +11,17 @@ import type { ResponseWithRequestId } from '@/common/request-context.js'
 
 type RequestError = BadRequestException | NotFoundException | ConflictException
 
-function hasBusinessCode(details: string | object): details is { code: string } {
-  if (typeof details === 'string' || !('code' in details)) {
-    return false
-  }
-  return typeof details.code === 'string'
-}
-
-function getErrorCode(exception: RequestError): string {
+function getErrorCode(exception: RequestError): number {
   const details = exception.getResponse()
-  if (hasBusinessCode(details)) {
+  if (
+    typeof details !== 'string' &&
+    'code' in details &&
+    typeof details.code === 'number' &&
+    Number.isSafeInteger(details.code)
+  ) {
     return details.code
   }
-
-  if (exception instanceof BadRequestException) {
-    return 'VALIDATION_ERROR'
-  }
-
-  if (exception instanceof NotFoundException) {
-    return 'NOT_FOUND'
-  }
-
-  return 'CONFLICT'
+  return exception.getStatus()
 }
 
 // 只输出结构合格的字段错误，并且只复制 path 和 message，避免把异常对象里的其他内容带给客户端。

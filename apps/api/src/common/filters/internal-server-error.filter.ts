@@ -25,7 +25,7 @@ export class InternalServerErrorFilter extends BaseExceptionFilter<unknown> {
     }
     const res = host.switchToHttp().getResponse<ResponseWithRequestId>()
     const response = new InternalServerErrorException({
-      code: 'INTERNAL_ERROR',
+      code: HttpStatus.INTERNAL_SERVER_ERROR,
       message: 'Internal server error',
       requestId: res.locals.requestId,
     })

@@ -11,7 +11,9 @@ export function codePointLength(value: string): number {
 // 去首尾空白后，长度落在 [min, max] 闭区间内的文本
 export function trimmedText(min: number, max: number, label: string) {
   return z
-    .string()
+    .string({
+      error: (issue) => (issue.input === undefined ? `请填写${label}` : `${label}需为文本`),
+    })
     .trim()
     .refine(
       (value) => {

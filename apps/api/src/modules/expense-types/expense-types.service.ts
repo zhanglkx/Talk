@@ -2,9 +2,31 @@ import { randomUUIDv7 } from 'node:crypto'
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Not, Repository } from 'typeorm'
+import { isUniqueViolation } from '@/common/database/unique-violation.js'
 import type { CreateExpenseTypeDto } from '@/modules/expense-types/dto/create-expense-type.dto.js'
 import type { UpdateExpenseTypeDto } from '@/modules/expense-types/dto/update-expense-type.dto.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+
+const NAME_UNIQUE_CONSTRAINT = 'uq_expense_types_name'
+const EXPENSE_TYPE_NOT_FOUND = 40401
+const EXPENSE_TYPE_NAME_TAKEN = 40901
+
+// 预查重和数据库唯一约束两条路径返回同一个错误，调用方不用区分
+function nameTakenError(): ConflictException {
+  return new ConflictException({ code: EXPENSE_TYPE_NAME_TAKEN, message: '名称已存在' })
+}
+
+// 并发提交同名时，两边的预查重都可能通过，后写入的一方会撞上唯一约束，这里把它转成重名错误
+async function rethrowNameTaken<T>(write: Promise<T>): Promise<T> {
+  try {
+    return await write
+  } catch (error) {
+    if (isUniqueViolation(error, NAME_UNIQUE_CONSTRAINT)) {
+      throw nameTakenError()
+    }
+    throw error
+  }
+}
 
 // 报销类型的业务规则都写在这里；读写数据库通过 TypeORM 的 Repository，Controller 不直接碰数据库
 @Injectable()
@@ -29,7 +51,7 @@ export class ExpenseTypesService {
       enabled: true,
     })
     // 用 insert 而不是 save：save 遇到已经带着 id 的对象，会先查一次库，判断该插入还是更新
-    await this.expenseTypes.insert(expenseType)
+    await rethrowNameTaken(this.expenseTypes.insert(expenseType))
     return expenseType
   }
 
@@ -44,7 +66,7 @@ export class ExpenseTypesService {
       expenseType.description = dto.description
     }
     // save 会先按 id 再查一次库，比较出哪些列变了，只更新这些列，并自动刷新 updated_at；没有变化就不发 UPDATE
-    return this.expenseTypes.save(expenseType)
+    return rethrowNameTaken(this.expenseTypes.save(expenseType))
   }
 
   disable(id: string): Promise<ExpenseTypeEntity> {
@@ -68,22 +90,19 @@ export class ExpenseTypesService {
   private async findByIdOrThrow(id: string): Promise<ExpenseTypeEntity> {
     const expenseType = await this.expenseTypes.findOneBy({ id })
     if (!expenseType) {
-      throw new NotFoundException({ code: 'EXPENSE_TYPE_NOT_FOUND', message: '报销类型不存在' })
+      throw new NotFoundException({ code: EXPENSE_TYPE_NOT_FOUND, message: '报销类型不存在' })
     }
     return expenseType
   }
 
-  // 先查重，给出清楚的 409。两个请求同时提交时都会查到"不存在"，这时由数据库唯一约束兜底：
-  // 后插入的那条会失败（本周返回 500，W2 把唯一约束的错误也转成 409）
+  // 先查重，常见情况下直接给出 409，不必等写入失败。两个请求同时提交时都会查到"不存在"，
+  // 这时由数据库唯一约束兜底，rethrowNameTaken 把冲突转成同一个 409
   private async assertNameAvailable(name: string, excludeId?: string): Promise<void> {
     const taken = await this.expenseTypes.existsBy(
       excludeId === undefined ? { name } : { name, id: Not(excludeId) },
     )
     if (taken) {
-      throw new ConflictException({
-        code: 'EXPENSE_TYPE_NAME_TAKEN',
-        message: '名称已存在',
-      })
+      throw nameTakenError()
     }
   }
 }

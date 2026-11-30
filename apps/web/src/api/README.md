@@ -3,7 +3,7 @@
 调用方向：页面 / 业务 Hook → `@/api/index.ts` → 业务 API → `http/client.ts` → Axios。
 
 - `http/client.ts` 统一管理 `/api/v1` 前缀、10 秒默认超时和 AbortSignal。成功 JSON 采用 `{ data, requestId }` 格式，客户端检查这两项后只返回 `data`。204 空响应返回 `undefined`。每次调用发送一次请求，重试由调用层按业务语义决定。
-- `http/errors.ts`：将错误转为 `ApiError`，保留 `kind`、HTTP `status`、服务端提供的 `code`、`requestId` 和可选的 `fieldErrors`（每项 `path` + `message`，结构不合格时整组忽略，5xx 不保留）。兼容当前 Nest 错误和校验提示数组；5xx 使用统一提示。错误对象不保存原始请求体和认证配置。
+- `http/errors.ts`：将错误转为 `ApiError`，保留 `kind`、HTTP `status`、服务端提供的整数错误码 `code`、`requestId` 和可选的 `fieldErrors`（每项 `path` + `message`，结构不合格时整组忽略，5xx 不保留）。兼容当前 Nest 错误和校验提示数组；5xx 使用统一提示。错误对象不保存原始请求体和认证配置。
 - `health/`、`expense-types/`：按业务集中维护接口方法和类型；内部通过具体路径导入 HTTP 客户端，避免公共入口的循环依赖。
 - `index.ts`：页面与业务 Hook 的公共入口，显式导出业务 API、类型和公共错误，不导出 HTTP 实例。
 

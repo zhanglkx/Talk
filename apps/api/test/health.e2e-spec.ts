@@ -34,7 +34,7 @@ describe('HealthController (e2e)', () => {
     const requestId = response.get('X-Request-Id')
 
     expect.soft(response.status).toBe(404)
-    expect.soft(response.body).toHaveProperty('code', 'NOT_FOUND')
+    expect.soft(response.body).toHaveProperty('code', 404)
     expect.soft(response.body).toHaveProperty('message', expect.stringMatching(/\S/))
     expect.soft(requestId).toEqual(expect.stringMatching(/\S/))
     expect.soft(response.body).toHaveProperty('requestId', requestId)

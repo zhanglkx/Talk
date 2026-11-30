@@ -12,7 +12,7 @@ export interface FieldError {
 interface ApiErrorOptions {
   kind: ApiErrorKind
   status?: number
-  code?: string
+  code?: number
   requestId?: string
   fieldErrors?: FieldError[]
 }
@@ -21,7 +21,7 @@ export class ApiError extends Error {
   override readonly name = 'ApiError'
   readonly kind: ApiErrorKind
   readonly status?: number
-  readonly code?: string
+  readonly code?: number
   readonly requestId?: string
   // 仅在服务端定位到具体字段时存在；没有时调用方只展示 message。
   readonly fieldErrors?: FieldError[]
@@ -101,6 +101,7 @@ export function normalizeApiError(error: unknown): ApiError {
         response.data && typeof response.data === 'object' && !Array.isArray(response.data)
           ? (response.data as Record<string, unknown>)
           : {}
+      const { code } = payload
       const message =
         response.status >= 500
           ? '服务暂时不可用，请稍后重试'
@@ -111,7 +112,7 @@ export function normalizeApiError(error: unknown): ApiError {
       return new ApiError(message, {
         kind: 'http',
         status: response.status,
-        code: nonEmptyString(payload.code),
+        code: typeof code === 'number' && Number.isSafeInteger(code) ? code : undefined,
         requestId:
           nonEmptyString(response.headers['x-request-id']) ?? nonEmptyString(payload.requestId),
         // 5xx 只给统一提示，不暴露服务端返回的任何细节。
