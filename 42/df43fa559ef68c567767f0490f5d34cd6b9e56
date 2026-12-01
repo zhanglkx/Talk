@@ -1,0 +1,45 @@
+apps/api/src/modules/expense-reports/expense-reports.controller.ts
+  s_e5a1a04a89d9ca::t_e3685a824fe002 1-21
+docs/plan/README.md
+  s_e5a1a04a89d9ca::t_04eea903065ac9 194
+docs/plan/W02-报销单草稿.md
+  s_e5a1a04a89d9ca::t_04eea903065ac9 3
+  s_e5a1a04a89d9ca::t_6511248f43eabb 335
+apps/api/src/modules/expense-reports/expense-reports.service.ts
+  s_e5a1a04a89d9ca::t_e3685a824fe002 1-10
+apps/api/src/modules/expense-reports/applicant-identity.ts
+  s_e5a1a04a89d9ca::t_e3685a824fe002 1-46
+apps/api/test/expense-reports.e2e-spec.ts
+  s_238c7132e14805::t_9ff18025016455 223
+  s_e5a1a04a89d9ca::t_48e55b12c8798f 1,8-9,13,15-30,35-43,46-60,62,64-66,68-222,224-229
+  s_e5a1a04a89d9ca::t_a4d076503b27d4 2-7,10-12,14,31-34,44-45,61,63,67,230
+apps/api/package.json
+  s_e5a1a04a89d9ca::t_e3685a824fe002 12
+apps/api/src/modules/expense-reports/expense-reports.module.ts
+  s_238c7132e14805::t_43abfc2fcf605e 3-6
+  s_e5a1a04a89d9ca::t_e3685a824fe002 9-10,14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.52-trip",
+  "base_commit_sha": "42df43fa559ef68c567767f0490f5d34cd6b9e56",
+  "prompts": {},
+  "sessions": {
+    "s_238c7132e14805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "unknown"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_e5a1a04a89d9ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
