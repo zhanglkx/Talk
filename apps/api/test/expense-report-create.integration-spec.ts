@@ -3,7 +3,7 @@ import { Logger, type INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
-import { DataSource, In } from 'typeorm'
+import { DataSource, In, type QueryRunner } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
 import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
@@ -14,11 +14,23 @@ import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.j
 describe('新建草稿事务（PostgreSQL）', () => {
   const path = '/api/v1/expense-reports'
   const applicantId = randomUUIDv7()
-  const types = ['交通', '住宿'].map((name) => {
+  const types = [
+    { name: '交通', enabled: true },
+    { name: '住宿', enabled: true },
+    { name: '停用类型', enabled: false },
+  ].map(({ name, enabled }) => {
     const id = randomUUIDv7()
-    return { id, name: `${name}-${id.slice(-12)}`, enabled: true }
+    return { id, name: `${name}-${id.slice(-12)}`, enabled }
   })
-  const incurredOn = new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const incurredOn = now.toISOString().slice(0, 10)
+  const outOfRangeDate = new Date(now.getTime() - 92 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10)
+  const previousMonth = new Date(now)
+  previousMonth.setUTCMonth(previousMonth.getUTCMonth() - 1, 1)
+  // 上个月的第 32 天仍处于 90 天区间的字符串边界内，可单独检验日历有效性。
+  const impossibleDate = `${previousMonth.toISOString().slice(0, 7)}-32`
   let app: INestApplication<App> | undefined
   let db: DataSource
 
@@ -166,22 +178,79 @@ describe('新建草稿事务（PostgreSQL）', () => {
     }
   })
 
-  it('S5c 类型校验接入前由外键拒绝不存在的类型并回滚单据', async () => {
-    const reason = '类型不存在'
-    const loggedError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
-    await postDraft({
-      reason,
-      items: [{ expenseTypeId: randomUUIDv7(), amountCents: 10, incurredOn }],
-    }).expect(500)
+  it('批量读取报销类型时，在草稿写入的同一事务内取得共享锁', async () => {
+    const queries: { sql: string; runner?: QueryRunner; inTransaction: boolean }[] = []
+    vi.spyOn(db.logger, 'logQuery').mockImplementation((sql, _parameters, runner) => {
+      queries.push({ sql, runner, inTransaction: runner?.isTransactionActive === true })
+    })
 
-    expect(loggedError).toHaveBeenCalledWith(
-      expect.objectContaining({
-        driverError: expect.objectContaining({
-          code: '23503',
-          constraint: 'fk_expense_report_items_expense_type',
-        }),
-      }),
+    await postDraft({
+      reason: '类型共享锁',
+      items: types.slice(0, 2).map(({ id }) => ({
+        expenseTypeId: id,
+        amountCents: 10,
+        incurredOn,
+      })),
+    }).expect(201)
+
+    const typeReads = queries.filter(
+      ({ sql }) => /\bexpense_types\b/i.test(sql) && /\bFOR\s+SHARE\b/i.test(sql),
     )
+    const reportWriteIndex = queries.findIndex(
+      ({ sql }) => /^\s*INSERT\b/i.test(sql) && /\bexpense_reports\b/i.test(sql),
+    )
+
+    expect(typeReads).toHaveLength(1)
+    expect(typeReads[0].inTransaction).toBe(true)
+    expect(reportWriteIndex).toBeGreaterThan(queries.indexOf(typeReads[0]))
+    const reportWrite = queries[reportWriteIndex]
+    expect(reportWrite.inTransaction).toBe(true)
+    expect(typeReads[0].runner).toBe(reportWrite?.runner)
+  })
+
+  it.each([
+    {
+      reason: '类型不存在',
+      field: 'expenseTypeId',
+      invalid: { expenseTypeId: randomUUIDv7() },
+    },
+    {
+      reason: '类型已停用',
+      field: 'expenseTypeId',
+      invalid: { expenseTypeId: types[2].id },
+    },
+    {
+      reason: '日期超过90天',
+      field: 'incurredOn',
+      invalid: { incurredOn: outOfRangeDate },
+    },
+    {
+      reason: '日历上没有该日期',
+      field: 'incurredOn',
+      invalid: { incurredOn: impossibleDate },
+    },
+  ])('第二条明细「$reason」返回 400 并定位字段', async ({ reason, field, invalid }) => {
+    const marker = randomUUIDv7()
+    const descriptions = [`首条-${marker}`, `次条-${marker}`]
+    const item = { expenseTypeId: types[0].id, amountCents: 10, incurredOn }
+    const response = await postDraft({
+      reason,
+      items: [
+        { ...item, description: descriptions[0] },
+        { ...item, ...invalid, description: descriptions[1] },
+      ],
+    }).expect(400)
+
+    const requestId = response.get('X-Request-Id')
+    expect(requestId).toEqual(expect.any(String))
+    expect(response.body).toMatchObject({
+      code: 400,
+      requestId,
+      fieldErrors: [{ path: ['items', 1, field], message: expect.any(String) }],
+    })
     expect(await db.manager.countBy(ExpenseReportEntity, { applicantId, reason })).toBe(0)
+    expect(
+      await db.manager.countBy(ExpenseReportItemEntity, { description: In(descriptions) }),
+    ).toBe(0)
   })
 })

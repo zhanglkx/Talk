@@ -11,6 +11,7 @@ import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-repor
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.module.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
+import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 
 const path = '/api/v1/expense-reports'
 const item = { expenseTypeId: randomUUIDv7(), amountCents: 1, incurredOn: '2026-12-01' }
@@ -29,6 +30,8 @@ async function createApp({
     .overrideProvider(getRepositoryToken(ExpenseReportEntity))
     .useValue({})
     .overrideProvider(getRepositoryToken(ExpenseReportItemEntity))
+    .useValue({})
+    .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
     .useValue({})
     .overrideProvider(ExpenseReportsService)
     .useValue({ create: createDraft })
