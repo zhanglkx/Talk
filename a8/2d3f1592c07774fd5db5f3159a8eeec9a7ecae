@@ -1,0 +1,34 @@
+apps/api/test/expense-types.e2e-spec.ts
+  s_b0f048bd561c5e::t_b0d591de0769fb 173,179-231
+  s_b0f048bd561c5e::t_bfdc4192b99e90 5-7,10
+apps/api/src/common/filters/error-response.filter.ts
+  s_b0f048bd561c5e::t_d14f7ad0d84ffc 75-78,89
+  s_b0f048bd561c5e::t_a354628c2b6b46 3-6,9,13-23,25-26,41,60-74,79-88,90-95,97-105
+  s_3f67bf29d57572::t_f9c1483c1aacbe 96
+apps/api/src/configure-app.ts
+  s_b0f048bd561c5e::t_03c5539ee7dc0d 2,14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.52-trip",
+  "base_commit_sha": "a82d3f1592c07774fd5db5f3159a8eeec9a7ecae",
+  "prompts": {},
+  "sessions": {
+    "s_3f67bf29d57572": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f88-9fe3-7510-a09a-a7852573db39",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_b0f048bd561c5e": {
+      "agent_id": {
+        "tool": "kiro-desktop",
+        "id": "sess_6628861e-7f5f-4ce6-a187-1918a9793c9d",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
