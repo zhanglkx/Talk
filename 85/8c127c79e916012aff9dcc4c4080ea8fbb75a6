@@ -1,0 +1,28 @@
+apps/api/src/modules/expense-reports/expense-report-date.spec.ts
+  s_e5a1a04a89d9ca::t_b7f9b219d31596 1-27
+apps/api/test/expense-report-create.integration-spec.ts
+  s_e5a1a04a89d9ca::t_05792d345e413a 232
+  s_e5a1a04a89d9ca::t_9442b4a82b236f 27-29,252-254
+  s_e5a1a04a89d9ca::t_2ff92e5bb8dff8 6,17-21,23,25-26,30-33,181-186,188-192,194-197,200,202-204,208-231,233-250
+  s_e5a1a04a89d9ca::t_a7a4ec51c1d29b 193,199,205-207
+apps/api/test/expense-reports.e2e-spec.ts
+  s_e5a1a04a89d9ca::t_40317062e291c2 14,34
+docs/plan/W02-报销单草稿.md
+  s_e5a1a04a89d9ca::t_7246a1e7560549 337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "858c127c79e916012aff9dcc4c4080ea8fbb75a6",
+  "prompts": {},
+  "sessions": {
+    "s_e5a1a04a89d9ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
