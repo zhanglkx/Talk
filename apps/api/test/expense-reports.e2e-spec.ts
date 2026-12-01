@@ -22,24 +22,20 @@ const createDraft = vi.fn((applicantId: string, dto: CreateExpenseReportDto) => 
 
 async function createApp({
   applicantIdResolver,
-  useRealService = false,
 }: {
   applicantIdResolver?: () => string | undefined
-  useRealService?: boolean
 } = {}): Promise<INestApplication<App>> {
   const builder = Test.createTestingModule({ imports: [ExpenseReportsModule] })
     .overrideProvider(getRepositoryToken(ExpenseReportEntity))
     .useValue({})
     .overrideProvider(getRepositoryToken(ExpenseReportItemEntity))
     .useValue({})
+    .overrideProvider(ExpenseReportsService)
+    .useValue({ create: createDraft })
 
   if (applicantIdResolver) {
     builder.overrideProvider(APPLICANT_ID_RESOLVER).useValue(applicantIdResolver)
   }
-  if (!useRealService) {
-    builder.overrideProvider(ExpenseReportsService).useValue({ create: createDraft })
-  }
-
   const fixture = await builder.compile()
   const app: INestApplication<App> = fixture.createNestApplication()
   configureApp(app)
@@ -213,18 +209,6 @@ describe('新建草稿的申请人与请求结构 (e2e)', () => {
       expect(createDraft).toHaveBeenCalledExactlyOnceWith(applicantId, expect.any(Object))
     } finally {
       await overrideApp.close()
-    }
-  })
-
-  it('保存功能接入前返回统一的 501', async () => {
-    const realApp = await createApp({ useRealService: true })
-
-    try {
-      const response = await request(realApp.getHttpServer()).post(path).send(validBody).expect(501)
-
-      expect(response.body).toMatchObject({ code: 501, requestId: response.get('X-Request-Id') })
-    } finally {
-      await realApp.close()
     }
   })
 })
