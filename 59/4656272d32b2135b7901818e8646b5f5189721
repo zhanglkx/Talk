@@ -1,0 +1,41 @@
+docs/plan/README.md
+  s_e5a1a04a89d9ca::t_28ec172e7f16e2 194
+apps/api/test/expense-report-create.integration-spec.ts
+  s_238c7132e14805::t_5b4ca03dcbdd07 147-151,153-155
+  s_e5a1a04a89d9ca::t_67f33738f9965e 1-36,42-146,152,156-187
+  s_e5a1a04a89d9ca::t_07d3809f0e8b4d 37-41
+apps/api/src/modules/expense-reports/expense-report-total.spec.ts
+  s_e5a1a04a89d9ca::t_1bfbb83ac07cde 1-13
+apps/api/src/modules/expense-reports/expense-reports.service.ts
+  s_e5a1a04a89d9ca::t_8f7e8c0b3efa84 1-4,6-8,12-62
+docs/plan/W02-报销单草稿.md
+  s_e5a1a04a89d9ca::t_28ec172e7f16e2 3,336
+apps/api/src/modules/expense-reports/expense-report-total.ts
+  s_e5a1a04a89d9ca::t_8c44d67e39a67e 1-3
+apps/api/test/expense-reports.e2e-spec.ts
+  s_e5a1a04a89d9ca::t_1bfbb83ac07cde 33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.52-trip",
+  "base_commit_sha": "594656272d32b2135b7901818e8646b5f5189721",
+  "prompts": {},
+  "sessions": {
+    "s_238c7132e14805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "unknown"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_e5a1a04a89d9ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
