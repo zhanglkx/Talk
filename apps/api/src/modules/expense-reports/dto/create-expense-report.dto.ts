@@ -1,0 +1,28 @@
+import { z } from 'zod'
+import { requestBody } from '@/common/validation/request-body.js'
+import { codePointLength, trimmedText } from '@/common/validation/text.js'
+
+const expenseReportItemSchema = requestBody({
+  expenseTypeId: z.uuid({ error: '报销类型 ID 需为 UUID' }),
+  amountCents: z
+    .int({ error: '金额需为整数分' })
+    .min(1, { error: '金额至少为 1 分' })
+    .max(5_000_000, { error: '金额最多为 5,000,000 分' }),
+  incurredOn: z
+    .string({ error: '费用日期需为文本' })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: '费用日期格式需为 YYYY-MM-DD' }),
+  description: z
+    .string({ error: '说明需为文本' })
+    .refine((value) => codePointLength(value) <= 100, { error: '说明最多 100 字' })
+    .default(''),
+})
+
+export const createExpenseReportSchema = requestBody({
+  reason: trimmedText(1, 50, '事由'),
+  items: z
+    .array(expenseReportItemSchema, { error: '明细需为数组' })
+    .min(1, { error: '至少填写 1 条明细' })
+    .max(20, { error: '最多填写 20 条明细' }),
+})
+
+export type CreateExpenseReportDto = z.infer<typeof createExpenseReportSchema>
