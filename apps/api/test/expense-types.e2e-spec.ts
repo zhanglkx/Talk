@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto'
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
   InternalServerErrorException,
   ServiceUnavailableException,
+  UnauthorizedException,
   type INestApplication,
 } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
@@ -166,12 +170,64 @@ describe('ExpenseTypesController (e2e)', () => {
     })
   })
 
-  it('服务暂时不可用时保留原来的 503 状态和提示', async () => {
+  it('服务暂时不可用时保留原来的 503 状态和提示，并按统一格式返回', async () => {
     vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(
       new ServiceUnavailableException('服务暂时不可用'),
     )
 
     const response = await request(app.getHttpServer()).get('/api/v1/expense-types').expect(503)
-    expect(response.body).toMatchObject({ message: '服务暂时不可用' })
+    expect(response.body).toStrictEqual({
+      code: 503,
+      message: '服务暂时不可用',
+      requestId: response.get('X-Request-Id'),
+    })
+  })
+
+  // 错误格式不能依赖逐个登记异常类型：W03 的 401、W04 的 403、W06 的 429 都要自动遵守同一约定
+  it.each([
+    { scenario: '401', exception: new UnauthorizedException('请先登录'), code: 401 },
+    { scenario: '403', exception: new ForbiddenException('没有操作权限'), code: 403 },
+    {
+      scenario: '429',
+      exception: new HttpException('请求过于频繁', HttpStatus.TOO_MANY_REQUESTS),
+      code: 429,
+    },
+    {
+      scenario: '带业务码的 401',
+      exception: new UnauthorizedException({ code: 40101, message: '登录已过期' }),
+      code: 40101,
+    },
+  ])('「$scenario」也返回统一错误格式和同一个请求 ID', async ({ exception, code }) => {
+    vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(exception)
+
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/expense-types')
+      .expect(exception.getStatus())
+    const requestId = response.get('X-Request-Id')
+
+    expect(requestId).toEqual(expect.stringMatching(/\S/))
+    expect(response.body).toStrictEqual({ code, message: exception.message, requestId })
+  })
+
+  // 这两类错误由 Express 的请求体解析器在进入 Controller 之前抛出，不是 Nest 的 HttpException
+  it.each([
+    { scenario: '请求体不是合法 JSON', body: '{"name":', status: 400 },
+    {
+      scenario: '请求体超过 100 KB',
+      body: JSON.stringify({ name: 'x'.repeat(110_000) }),
+      status: 413,
+    },
+  ])('「$scenario」时也返回统一错误格式', async ({ body, status }) => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/expense-types')
+      .set('Content-Type', 'application/json')
+      .send(body)
+      .expect(status)
+
+    expect(response.body).toStrictEqual({
+      code: status,
+      message: expect.stringMatching(/\S/),
+      requestId: response.get('X-Request-Id'),
+    })
   })
 })
