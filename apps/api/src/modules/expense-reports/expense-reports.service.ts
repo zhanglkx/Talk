@@ -1,19 +1,35 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import type { DataSource } from 'typeorm'
+import { In, Not, Repository, type EntityManager, type DataSource } from 'typeorm'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-date.js'
 import { toValidationException } from '@/common/validation/validation-exception.js'
+import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 
 @Injectable()
 export class ExpenseReportsService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  create(applicantId: string, dto: CreateExpenseReportDto) {
+  findByIdsForShare(
+    manager: EntityManager,
+    ids: string[],
+  ): Promise<Pick<ExpenseTypeEntity, 'id' | 'enabled'>[]> {
+    // 多条明细可能共用一种报销类型。批量查询时，每个类型 ID 只需传一次。
+    const uniqueIds = [...new Set(ids)]
+
+    return manager.find(ExpenseTypeEntity, {
+      select: { id: true, enabled: true },
+      where: { id: In(uniqueIds) },
+      // PostgreSQL 用 FOR SHARE 锁住查到的类型行。其他请求仍可读取，停用这些类型则要等本事务结束。
+      lock: { mode: 'pessimistic_read' },
+    })
+  }
+
+  async create(applicantId: string, dto: CreateExpenseReportDto) {
     const reportId = randomUUIDv7()
 
     const today = new Date()
@@ -38,8 +54,13 @@ export class ExpenseReportsService {
       }
     })
 
+    const typeIds = items.map((item) => item.expenseTypeId)
+
     // transaction 开启事务，manager 负责这次事务里的读写。回调中途抛错时，已写入的数据会一起回滚。
     return this.dataSource.transaction(async (manager) => {
+      // 把回调里的 manager 传给查询，让类型上的锁一直持有到整张草稿提交或回滚。
+      await this.findByIdsForShare(manager, typeIds)
+
       // 先保存报销单。总金额由服务端把各条明细的金额按“分”相加得到。
       await manager.insert(ExpenseReportEntity, {
         id: reportId,
