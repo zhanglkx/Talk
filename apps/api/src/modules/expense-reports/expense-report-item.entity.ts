@@ -36,6 +36,7 @@ export class ExpenseReportItemEntity {
 
   // 历史明细仍要显示类型的当前名称，所以被引用的类型可以停用，但不能删除。
   @ManyToOne(() => ExpenseTypeEntity, { nullable: false, onDelete: 'RESTRICT' })
+  // 告诉 TypeORM，查询 item.expenseType 时，要用明细表的哪一列去匹配
   @JoinColumn({
     name: 'expense_type_id',
     foreignKeyConstraintName: 'fk_expense_report_items_expense_type',
