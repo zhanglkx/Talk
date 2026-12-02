@@ -1,0 +1,36 @@
+apps/api/vitest.config.ts
+  s_d418c157364fab::t_8bdbcc1e282b0c 11
+AGENTS.md
+  s_d418c157364fab::t_8bdbcc1e282b0c 6
+.kiro/steering/structure.md
+  s_d418c157364fab::t_9e760fd224baab 13
+  s_d418c157364fab::t_8bdbcc1e282b0c 22
+docs/plan/W02-报销单草稿.md
+  s_7f7f36f8667d11::t_76d3ce820d3010 337-338
+apps/api/nest-cli.json
+  s_d418c157364fab::t_8bdbcc1e282b0c 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "0d9be2f5595d6e06c5c015102208990d41f0176d",
+  "prompts": {},
+  "sessions": {
+    "s_7f7f36f8667d11": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2348b-8581-72b0-9570-1667c48c366a",
+        "model": "unknown"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_d418c157364fab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2348b-8581-72b0-9570-1667c48c366a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
