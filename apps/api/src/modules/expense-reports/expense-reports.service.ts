@@ -6,6 +6,8 @@ import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/creat
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
+import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-date.js'
+import { toValidationException } from '@/common/validation/validation-exception.js'
 
 @Injectable()
 export class ExpenseReportsService {
@@ -13,12 +15,28 @@ export class ExpenseReportsService {
 
   create(applicantId: string, dto: CreateExpenseReportDto) {
     const reportId = randomUUIDv7()
-    const items = dto.items.map((item, index) => ({
-      ...item,
-      id: randomUUIDv7(),
-      reportId,
-      position: index + 1,
-    }))
+
+    const today = new Date()
+
+    const items = dto.items.map((item, index) => {
+      const bool = isValidExpenseDate(item.incurredOn, today)
+
+      if (!bool) {
+        throw toValidationException([
+          {
+            path: ['items', index, 'incurredOn'],
+            message: '请填写有效的费用日期，范围为北京时间今天及之前 90 天',
+          },
+        ])
+      }
+
+      return {
+        ...item,
+        id: randomUUIDv7(),
+        reportId,
+        position: index + 1,
+      }
+    })
 
     // transaction 开启事务，manager 负责这次事务里的读写。回调中途抛错时，已写入的数据会一起回滚。
     return this.dataSource.transaction(async (manager) => {
