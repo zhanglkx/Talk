@@ -23,6 +23,7 @@ export class ExpenseReportItemEntity {
   reportId: string
 
   // 明细只属于一张单，草稿整单删除时由外键一并清理明细。
+  // 这个字段是明细表的外键，指向expense_reports的 items 字段
   @ManyToOne(() => ExpenseReportEntity, (report) => report.items, {
     nullable: false,
     onDelete: 'CASCADE',
