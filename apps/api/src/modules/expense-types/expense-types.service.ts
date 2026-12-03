@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Not, Repository } from 'typeorm'
+import { In, Not, Repository, type EntityManager } from 'typeorm'
 import { isUniqueViolation } from '@/common/database/unique-violation.js'
 import type { CreateExpenseTypeDto } from '@/modules/expense-types/dto/create-expense-type.dto.js'
 import type { UpdateExpenseTypeDto } from '@/modules/expense-types/dto/update-expense-type.dto.js'
@@ -104,5 +104,21 @@ export class ExpenseTypesService {
     if (taken) {
       throw nameTakenError()
     }
+  }
+
+  // 多条明细可能共用一种报销类型。批量查询时，每个类型 ID 只需传一次。
+  findByIdsForShare(
+    manager: EntityManager,
+    ids: string[],
+  ): Promise<Pick<ExpenseTypeEntity, 'id' | 'enabled'>[]> {
+    // 多条明细可能共用一种报销类型。批量查询时，每个类型 ID 只需传一次。
+    const uniqueIds = [...new Set(ids)]
+
+    return manager.find(ExpenseTypeEntity, {
+      select: { id: true, enabled: true },
+      where: { id: In(uniqueIds) },
+      // PostgreSQL 用 FOR SHARE 锁住查到的类型行。其他请求仍可读取，停用这些类型则要等本事务结束。
+      lock: { mode: 'pessimistic_read' },
+    })
   }
 }

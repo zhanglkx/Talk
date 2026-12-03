@@ -8,26 +8,14 @@ import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-date.js'
 import { toValidationException } from '@/common/validation/validation-exception.js'
-import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
 
 @Injectable()
 export class ExpenseReportsService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
-
-  findByIdsForShare(
-    manager: EntityManager,
-    ids: string[],
-  ): Promise<Pick<ExpenseTypeEntity, 'id' | 'enabled'>[]> {
-    // 多条明细可能共用一种报销类型。批量查询时，每个类型 ID 只需传一次。
-    const uniqueIds = [...new Set(ids)]
-
-    return manager.find(ExpenseTypeEntity, {
-      select: { id: true, enabled: true },
-      where: { id: In(uniqueIds) },
-      // PostgreSQL 用 FOR SHARE 锁住查到的类型行。其他请求仍可读取，停用这些类型则要等本事务结束。
-      lock: { mode: 'pessimistic_read' },
-    })
-  }
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly expenseTypesService: ExpenseTypesService,
+  ) {}
 
   async create(applicantId: string, dto: CreateExpenseReportDto) {
     const reportId = randomUUIDv7()
@@ -59,7 +47,17 @@ export class ExpenseReportsService {
     // transaction 开启事务，manager 负责这次事务里的读写。回调中途抛错时，已写入的数据会一起回滚。
     return this.dataSource.transaction(async (manager) => {
       // 把回调里的 manager 传给查询，让类型上的锁一直持有到整张草稿提交或回滚。
-      await this.findByIdsForShare(manager, typeIds)
+      const types = await this.expenseTypesService.findByIdsForShare(manager, typeIds)
+      // 如果查询到的类型中，有未启用的，则抛出错误
+      // 因为"停用"的意思就是管理员不让大家再用这个类型报销了。如果保存时不拦，停用就只是个摆设。
+      if (types.some((type) => !type.enabled)) {
+        throw toValidationException([
+          {
+            path: ['items'],
+            message: '请选择有效的报销类型',
+          },
+        ])
+      }
 
       // 先保存报销单。总金额由服务端把各条明细的金额按“分”相加得到。
       await manager.insert(ExpenseReportEntity, {
