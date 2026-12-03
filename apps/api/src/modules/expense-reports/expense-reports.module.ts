@@ -8,13 +8,14 @@ import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-repor
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseReportsController } from '@/modules/expense-reports/expense-reports.controller.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
-import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
+import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ExpenseReportEntity, ExpenseReportItemEntity], ExpenseTypesService),
+    TypeOrmModule.forFeature([ExpenseReportEntity, ExpenseReportItemEntity]),
+    ExpenseTypesModule,
   ],
   controllers: [ExpenseReportsController],
-  providers: [applicantIdProvider, ApplicantGuard, ExpenseReportsService, ExpenseTypesService],
+  providers: [applicantIdProvider, ApplicantGuard, ExpenseReportsService],
 })
 export class ExpenseReportsModule {}

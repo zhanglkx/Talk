@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { In, Not, Repository, type EntityManager, type DataSource } from 'typeorm'
+import type { DataSource } from 'typeorm'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
@@ -48,13 +48,15 @@ export class ExpenseReportsService {
     return this.dataSource.transaction(async (manager) => {
       // 把回调里的 manager 传给查询，让类型上的锁一直持有到整张草稿提交或回滚。
       const types = await this.expenseTypesService.findByIdsForShare(manager, typeIds)
-      // 如果查询到的类型中，有未启用的，则抛出错误
-      // 因为"停用"的意思就是管理员不让大家再用这个类型报销了。如果保存时不拦，停用就只是个摆设。
-      if (types.some((type) => !type.enabled)) {
+      const enabledById = new Map(types.map((type) => [type.id, type.enabled]))
+
+      // 停用的类型不能用于新明细（ADR 0001）；查不到的 ID 也在这里拦下，避免写入时撞外键变成 500。
+      const index = items.findIndex((item) => enabledById.get(item.expenseTypeId) !== true)
+      if (index !== -1) {
         throw toValidationException([
           {
-            path: ['items'],
-            message: '请选择有效的报销类型',
+            path: ['items', index, 'expenseTypeId'],
+            message: '请选择已启用的报销类型',
           },
         ])
       }

@@ -106,7 +106,7 @@ export class ExpenseTypesService {
     }
   }
 
-  // 多条明细可能共用一种报销类型。批量查询时，每个类型 ID 只需传一次。
+  // 必须传入调用方事务的 manager，FOR SHARE 锁才会持有到那个事务结束。
   findByIdsForShare(
     manager: EntityManager,
     ids: string[],

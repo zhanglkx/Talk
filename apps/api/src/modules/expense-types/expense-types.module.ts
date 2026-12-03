@@ -8,5 +8,6 @@ import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.j
   imports: [TypeOrmModule.forFeature([ExpenseTypeEntity])],
   controllers: [ExpenseTypesController],
   providers: [ExpenseTypesService],
+  exports: [ExpenseTypesService],
 })
 export class ExpenseTypesModule {}
