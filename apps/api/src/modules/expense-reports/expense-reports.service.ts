@@ -84,6 +84,11 @@ export class ExpenseReportsService {
       return this.findDetailOrThrow(manager, applicantId, reportId)
     })
   }
+
+  async findOne(applicantId: string, reportId: string) {
+    return this.findDetailOrThrow(this.dataSource.manager, applicantId, reportId)
+  }
+
   /**
    * 给它一张单的 ID 和申请人，它从数据库查出这张草稿，
    * 连同全部明细和每条明细的类型，整理成接口要返回的格式；查不到就抛出 404

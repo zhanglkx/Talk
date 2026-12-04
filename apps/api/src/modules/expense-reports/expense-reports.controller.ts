@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common'
+import { Body, Controller, Post, Get, UseGuards, ParseUUIDPipe, Param } from '@nestjs/common'
 import { ApplicantGuard, ApplicantId } from '@/modules/expense-reports/applicant-identity.js'
 import {
   createExpenseReportSchema,
@@ -17,5 +17,10 @@ export class ExpenseReportsController {
     @Body({ schema: createExpenseReportSchema }) dto: CreateExpenseReportDto,
   ) {
     return this.expenseReportsService.create(applicantId, dto)
+  }
+
+  @Get(':id')
+  findOne(@ApplicantId() applicantId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.expenseReportsService.findOne(applicantId, id)
   }
 }
