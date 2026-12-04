@@ -56,9 +56,10 @@ describe('只允许 GET 和 POST (e2e)', () => {
     await request(app.getHttpServer()).head('/api/v1/health').expect(200)
   })
 
-  it('OPTIONS 放行，留给跨域预检', async () => {
+  it('OPTIONS 放行，留给跨域预检；W11 配 CORS 之前由路由返回 404', async () => {
     const response = await request(app.getHttpServer()).options('/api/v1/health')
 
-    expect(response.status).not.toBe(405)
+    expect(response.status).toBe(404)
+    expect(response.body).toMatchObject({ code: 404 })
   })
 })
