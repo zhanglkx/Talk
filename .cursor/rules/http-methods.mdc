@@ -5,7 +5,7 @@ alwaysApply: true
 
 # HTTP 方法约定
 
-- 业务接口只用 `GET` 和 `POST`，不新增 `PUT`、`PATCH`、`DELETE` 路由。取舍写在 ADR 0002（由作者撰写）。
+- 业务接口只用 `GET` 和 `POST`，不新增 `PUT`、`PATCH`、`DELETE` 路由。取舍见 `docs/adr/0002-接口只使用GET和POST.md`。
 - `GET` 只读，不改数据，也不带请求体。浏览器预取、网关重试和缓存都默认 GET 可以随便重复，带副作用就会被意外执行。
 - 所有改动走 `POST`，用路径区分动作：
 
