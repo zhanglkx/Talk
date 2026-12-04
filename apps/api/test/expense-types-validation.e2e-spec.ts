@@ -157,7 +157,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     repository.findOneBy.mockResolvedValueOnce(expenseType)
 
     const response = await request(app.getHttpServer())
-      .patch(`/api/v1/expense-types/${expenseType.id}`)
+      .post(`/api/v1/expense-types/${expenseType.id}/update`)
       .send({ description: ' 市内出行 ' })
       .expect(200)
 
@@ -167,7 +167,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
 
   it('编辑时名称和说明都没传返回 400', async () => {
     const response = await request(app.getHttpServer())
-      .patch(`/api/v1/expense-types/${randomUUIDv7()}`)
+      .post(`/api/v1/expense-types/${randomUUIDv7()}/update`)
       .send({})
       .expect(400)
 
@@ -199,7 +199,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     repository.save.mockRejectedValueOnce(databaseError('23505', 'uq_expense_types_name'))
 
     const response = await request(app.getHttpServer())
-      .patch(`/api/v1/expense-types/${expenseType.id}`)
+      .post(`/api/v1/expense-types/${expenseType.id}/update`)
       .send({ name: '住宿' })
       .expect(409)
 
