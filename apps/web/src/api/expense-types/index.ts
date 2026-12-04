@@ -15,7 +15,7 @@ export const expenseTypesApi = {
     httpClient.post<ExpenseType>(resource, input, options),
 
   update: (id: string, input: UpdateExpenseTypeInput, options?: RequestOptions) =>
-    httpClient.patch<ExpenseType>(`${resource}/${encodeURIComponent(id)}`, input, options),
+    httpClient.post<ExpenseType>(`${resource}/${encodeURIComponent(id)}/update`, input, options),
 
   disable: (id: string, options?: RequestOptions) =>
     httpClient.post<ExpenseType>(

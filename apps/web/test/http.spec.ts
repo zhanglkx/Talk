@@ -188,19 +188,23 @@ describe('公共 HTTP 请求契约', () => {
     })
   })
 
-  it.each(['post', 'put', 'patch'] as const)('%s 自动发送 JSON 请求体', async (method) => {
-    const result = await client[method]<EchoResponse>('/echo', { name: '差旅', enabled: false })
+  it('只提供 GET 和 POST 两种请求方法', () => {
+    expect(Object.keys(client).sort()).toStrictEqual(['get', 'post'])
+  })
+
+  it('POST 自动发送 JSON 请求体', async () => {
+    const result = await client.post<EchoResponse>('/echo', { name: '差旅', enabled: false })
     expect(result.contentType).toContain('application/json')
     expect(result).toMatchObject({
-      method: method.toUpperCase(),
+      method: 'POST',
       body: { name: '差旅', enabled: false },
     })
   })
 
-  it('DELETE 使用正确的方法并传递调用方请求头', async () => {
+  it('POST 传递调用方请求头', async () => {
     await expect(
-      client.delete('/echo', { headers: { 'X-Test-Request': 'fictional' } }),
-    ).resolves.toMatchObject({ method: 'DELETE', testHeader: 'fictional' })
+      client.post('/echo', undefined, { headers: { 'X-Test-Request': 'fictional' } }),
+    ).resolves.toMatchObject({ method: 'POST', testHeader: 'fictional' })
   })
 
   it('FormData 自动生成 multipart boundary', async () => {
@@ -213,7 +217,7 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('204 无响应体时返回 undefined', async () => {
-    await expect(client.delete<void>('/empty')).resolves.toBeUndefined()
+    await expect(client.post<void>('/empty')).resolves.toBeUndefined()
   })
 
   it('保留 Nest 默认错误中的 HTTP 状态码和业务提示', async () => {

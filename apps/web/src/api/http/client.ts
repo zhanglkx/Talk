@@ -19,12 +19,12 @@ interface HttpClientConfig {
   timeout?: number
 }
 
+// API 只接受 GET 和 POST，其他方法返回 405（见 .cursor/rules/http-methods.mdc）
+type HttpMethod = Extract<Method, 'GET' | 'POST'>
+
 interface HttpClient {
   get<T>(path: ApiPath, options?: RequestOptions): Promise<T>
   post<T>(path: ApiPath, data?: unknown, options?: RequestOptions): Promise<T>
-  put<T>(path: ApiPath, data?: unknown, options?: RequestOptions): Promise<T>
-  patch<T>(path: ApiPath, data?: unknown, options?: RequestOptions): Promise<T>
-  delete<T>(path: ApiPath, options?: RequestOptions): Promise<T>
 }
 
 // 业务模块共用下面的单例；工厂用于隔离配置，并让契约测试连接本机虚构 HTTP 服务。
@@ -39,7 +39,7 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
   })
 
   async function request<T>(
-    method: Method,
+    method: HttpMethod,
     path: ApiPath,
     data: unknown,
     options: RequestOptions = {},
@@ -77,9 +77,6 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
   return {
     get: (path, options) => request('GET', path, undefined, options),
     post: (path, data, options) => request('POST', path, data, options),
-    put: (path, data, options) => request('PUT', path, data, options),
-    patch: (path, data, options) => request('PATCH', path, data, options),
-    delete: (path, options) => request('DELETE', path, undefined, options),
   }
 }
 
