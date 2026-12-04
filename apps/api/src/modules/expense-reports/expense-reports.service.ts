@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto'
-import { Injectable } from '@nestjs/common'
+import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
@@ -10,6 +10,8 @@ import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-dat
 import { toValidationException } from '@/common/validation/validation-exception.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
 
+const EXPENSE_REPORT_NOT_FOUND = 40402
+
 @Injectable()
 export class ExpenseReportsService {
   constructor(
@@ -17,6 +19,13 @@ export class ExpenseReportsService {
     private readonly expenseTypesService: ExpenseTypesService,
   ) {}
 
+  /**
+   * 创建报销草稿，在同一事务中保存报销单和费用明细。
+   *
+   * @param applicantId 服务端确定的申请人 ID，用于记录这张报销单属于谁。
+   * @param dto 请求体中的报销事由和费用明细。
+   * @returns 已保存的草稿详情，包含报销单 ID、状态、总金额（分）和各条明细。
+   */
   async create(applicantId: string, dto: CreateExpenseReportDto) {
     const reportId = randomUUIDv7()
 
@@ -72,43 +81,55 @@ export class ExpenseReportsService {
       // 再批量保存明细，每条明细通过 reportId 关联到刚写入的报销单。
       await manager.insert(ExpenseReportItemEntity, items)
 
-      // 用本次事务的 manager 查询数据库。await 等查询完成，再把结果存进变量 report。
-      const report = await manager
-        // 输入一个要查询的表，并给这个表起个别名
-        .createQueryBuilder(ExpenseReportEntity, 'report')
-        // 沿着报销单的 items 关系找到它的明细，一起取回来。后面用 'item' 指代明细。
-        .innerJoinAndSelect('report.items', 'item')
-        // 再沿着每条明细的 expenseType 关系，把它对应的报销类型也取回来。
-        .innerJoinAndSelect('item.expenseType', 'expenseType')
-        // 只查刚保存的那张单。:reportId 是占位符，值来自前面生成的变量 reportId。
-        .where('report.id = :reportId', { reportId })
-        // 按明细的提交位置从小到大排（ASC），第 1 条在前，第 2 条在后。
-        .orderBy('item.position', 'ASC')
-        // 如果两条明细的位置相同，再按明细 ID 升序排，让先后顺序固定。
-        .addOrderBy('item.id', 'ASC')
-        // 执行查询，取回一张报销单及其明细。查不到就抛错，事务会撤销前面写入的单据和明细。
-        .getOneOrFail()
-
-      // 把查询结果整理成接口返回的草稿详情。回调返回后，TypeORM 成功提交事务，调用方才会拿到这份结果。
-      return {
-        id: report.id,
-        reason: report.reason,
-        status: report.status,
-        totalCents: report.totalCents,
-        createdAt: report.createdAt.toISOString(),
-        updatedAt: report.updatedAt.toISOString(),
-        items: report.items.map(({ id, expenseType, amountCents, incurredOn, description }) => ({
-          id,
-          expenseType: {
-            id: expenseType.id,
-            name: expenseType.name,
-            enabled: expenseType.enabled,
-          },
-          amountCents,
-          incurredOn,
-          description,
-        })),
-      }
+      return this.findDetailOrThrow(manager, applicantId, reportId)
     })
+  }
+  /**
+   * 给它一张单的 ID 和申请人，它从数据库查出这张草稿，
+   * 连同全部明细和每条明细的类型，整理成接口要返回的格式；查不到就抛出 404
+   * @param manager 数据库连接
+   * @param applicantId 申请人ID
+   * @param reportId 要查询的报销单 ID
+   * @returns 报销单详情
+   */
+  private async findDetailOrThrow(manager: EntityManager, applicantId: string, reportId: string) {
+    const report = await manager
+      .createQueryBuilder(ExpenseReportEntity, 'report')
+      // 关联明细表 expense_report_items，用外键 item.report_id 匹配报销单主键 report.id。
+      .innerJoinAndSelect('report.items', 'item')
+      // 关联类型表 expense_types，用外键 item.expense_type_id 匹配类型主键 expenseType.id。
+      .innerJoinAndSelect('item.expenseType', 'expenseType')
+      .where('report.id = :reportId', { reportId })
+      .andWhere('report.applicantId = :applicantId', { applicantId })
+      .andWhere('report.status = :status', { status: 'draft' })
+      .orderBy('item.position', 'ASC')
+      .addOrderBy('item.id', 'ASC')
+      // 查不到时，getOne() 返回 null，getOneOrFail() 会抛出 TypeORM 的 EntityNotFoundError。
+      // 这里用 getOne()，由下方统一返回 HTTP 404 和业务码 40402。
+      .getOne()
+
+    if (!report) {
+      throw new NotFoundException({ code: EXPENSE_REPORT_NOT_FOUND, message: '草稿不存在' })
+    }
+
+    return {
+      id: report.id,
+      reason: report.reason,
+      status: report.status,
+      totalCents: report.totalCents,
+      createdAt: report.createdAt.toISOString(),
+      updatedAt: report.updatedAt.toISOString(),
+      items: report.items.map(({ id, expenseType, amountCents, incurredOn, description }) => ({
+        id,
+        expenseType: {
+          id: expenseType.id,
+          name: expenseType.name,
+          enabled: expenseType.enabled,
+        },
+        amountCents,
+        incurredOn,
+        description,
+      })),
+    }
   }
 }
