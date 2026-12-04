@@ -6,7 +6,6 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
-  Patch,
   Post,
 } from '@nestjs/common'
 import {
@@ -40,7 +39,8 @@ export class ExpenseTypesController {
     return this.expenseTypesService.create(createExpenseTypeDto)
   }
 
-  @Patch(':id')
+  @Post(':id/update')
+  @HttpCode(HttpStatus.OK)
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: updateExpenseTypeSchema }) updateExpenseTypeDto: UpdateExpenseTypeDto,
