@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import type { DataSource, EntityManager } from 'typeorm'
+import { In, type DataSource, type EntityManager } from 'typeorm'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
@@ -9,6 +9,7 @@ import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.en
 import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-date.js'
 import { toValidationException } from '@/common/validation/validation-exception.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
+import type { UpdateExpenseReportDto } from '@/modules/expense-reports/dto/update-expense-report.dto.js'
 
 const EXPENSE_REPORT_NOT_FOUND = 40402
 
@@ -87,6 +88,125 @@ export class ExpenseReportsService {
 
   async findOne(applicantId: string, reportId: string) {
     return this.findDetailOrThrow(this.dataSource.manager, applicantId, reportId)
+  }
+
+  async update(applicantId: string, reportId: string, dto: UpdateExpenseReportDto) {
+    const now = new Date()
+
+    return this.dataSource.transaction(async (manager) => {
+      const report = await manager.findOne(ExpenseReportEntity, {
+        where: { id: reportId, applicantId, status: 'draft' },
+        lock: { mode: 'pessimistic_write' },
+      })
+
+      if (!report) {
+        throw new NotFoundException({
+          code: EXPENSE_REPORT_NOT_FOUND,
+          message: '草稿不存在',
+        })
+      }
+
+      const oldItems = await manager.find(ExpenseReportItemEntity, {
+        where: { reportId: report.id },
+      })
+      const oldById = new Map(oldItems.map((item) => [item.id, item]))
+      const keptIds = new Set<string>()
+
+      const rows = dto.items.map((item, index) => {
+        if (!isValidExpenseDate(item.incurredOn, now)) {
+          throw toValidationException([
+            {
+              path: ['items', index, 'incurredOn'],
+              message: '请填写有效的费用日期，范围为北京时间今天及之前 90 天',
+            },
+          ])
+        }
+
+        const id = item.id?.toLowerCase()
+        const oldItem = id === undefined ? undefined : oldById.get(id)
+
+        if (id !== undefined) {
+          if (!oldItem || keptIds.has(id)) {
+            throw toValidationException([
+              {
+                path: ['items', index, 'id'],
+                message: '明细不属于当前草稿或重复提交',
+              },
+            ])
+          }
+          keptIds.add(id)
+        }
+
+        return {
+          index,
+          oldItem,
+          values: {
+            expenseTypeId: item.expenseTypeId.toLowerCase(),
+            amountCents: item.amountCents,
+            incurredOn: item.incurredOn,
+            description: item.description,
+            position: index + 1,
+          },
+        }
+      })
+
+      // 原行保留原类型时，即使类型后来停用，也可以继续保存。
+      const rowsToCheck = rows.filter(
+        ({ oldItem, values }) => oldItem?.expenseTypeId !== values.expenseTypeId,
+      )
+      if (rowsToCheck.length > 0) {
+        const typeIds = [...new Set(rowsToCheck.map(({ values }) => values.expenseTypeId))]
+        const types = await this.expenseTypesService.findByIdsForShare(manager, typeIds)
+        const enabledById = new Map(types.map((type) => [type.id, type.enabled]))
+        const invalidRow = rowsToCheck.find(
+          ({ values }) => enabledById.get(values.expenseTypeId) !== true,
+        )
+
+        if (invalidRow) {
+          throw toValidationException([
+            {
+              path: ['items', invalidRow.index, 'expenseTypeId'],
+              message: '请选择已启用的报销类型',
+            },
+          ])
+        }
+      }
+
+      await manager.update(
+        ExpenseReportEntity,
+        { id: report.id },
+        {
+          reason: dto.reason,
+          totalCents: sumExpenseReportCents(dto.items),
+        },
+      )
+
+      const removedIds = oldItems.filter(({ id }) => !keptIds.has(id)).map(({ id }) => id)
+      if (removedIds.length > 0) {
+        await manager.delete(ExpenseReportItemEntity, {
+          reportId: report.id,
+          id: In(removedIds),
+        })
+      }
+
+      for (const { oldItem, values } of rows) {
+        if (oldItem) {
+          await manager.update(
+            ExpenseReportItemEntity,
+            { id: oldItem.id, reportId: report.id },
+            values,
+          )
+        } else {
+          await manager.insert(ExpenseReportItemEntity, {
+            ...values,
+            id: randomUUIDv7(),
+            reportId: report.id,
+          })
+        }
+      }
+
+      return this.findDetailOrThrow(manager, applicantId, report.id)
+    })
   }
 
   /**
