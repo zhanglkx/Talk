@@ -90,10 +90,16 @@ export class ExpenseReportsService {
     return this.findDetailOrThrow(this.dataSource.manager, applicantId, reportId)
   }
 
+  /**
+   * 按完整表单保存申请人自己的草稿。带原明细 ID 的行原地更新，无 ID 的行新增，
+   * 没有提交的旧行移除。单据和明细在同一事务里保存，写到一半失败会一起回滚。
+   */
   async update(applicantId: string, reportId: string, dto: UpdateExpenseReportDto) {
+    // 每次保存只取一次时间，即使执行期间跨过北京时间零点，各行也用同一个日期范围。
     const now = new Date()
 
     return this.dataSource.transaction(async (manager) => {
+      // 先锁单据再读明细，让同一张草稿的后续保存等前一笔事务结束后再核对旧行。
       const report = await manager.findOne(ExpenseReportEntity, {
         where: { id: reportId, applicantId, status: 'draft' },
         lock: { mode: 'pessimistic_write' },
@@ -106,12 +112,16 @@ export class ExpenseReportsService {
         })
       }
 
+      // 找出这张草稿的全部明细  数据库里面存的旧的数据
       const oldItems = await manager.find(ExpenseReportItemEntity, {
         where: { reportId: report.id },
       })
+      // 数据库里面存的旧的数据
       const oldById = new Map(oldItems.map((item) => [item.id, item]))
       const keptIds = new Set<string>()
 
+      // 逐行校验日期和明细 id。任一行不合法就整单拒绝，不会跳过坏行继续保存。
+      // 全部通过时 rows 与表单一一对应：带 id 且能对上旧行的稍后更新，没有 id 的稍后新增。
       const rows = dto.items.map((item, index) => {
         if (!isValidExpenseDate(item.incurredOn, now)) {
           throw toValidationException([
@@ -122,9 +132,11 @@ export class ExpenseReportsService {
           ])
         }
 
+        // UUID 大小写等价，统一为小写后再查旧行和判重。类型 ID 比较也用同一种写法。
         const id = item.id?.toLowerCase()
         const oldItem = id === undefined ? undefined : oldById.get(id)
 
+        // keptIds 记下本次请求已经认领过的旧明细。旧行里没有这个 id，或同一个 id 再次出现，都拒绝整单。
         if (id !== undefined) {
           if (!oldItem || keptIds.has(id)) {
             throw toValidationException([
@@ -145,17 +157,20 @@ export class ExpenseReportsService {
             amountCents: item.amountCents,
             incurredOn: item.incurredOn,
             description: item.description,
+            // 详情按 position 排序，从 1 开始记录这次表单里的顺序。
             position: index + 1,
           },
         }
       })
 
-      // 原行保留原类型时，即使类型后来停用，也可以继续保存。
+      // 原明细可以保留已停用的原类型，避免管理员停用类型后旧草稿无法保存。
+      // 新增行和换类型的行必须选已启用的类型。
       const rowsToCheck = rows.filter(
         ({ oldItem, values }) => oldItem?.expenseTypeId !== values.expenseTypeId,
       )
       if (rowsToCheck.length > 0) {
         const typeIds = [...new Set(rowsToCheck.map(({ values }) => values.expenseTypeId))]
+        // 在同一个事务中加共享锁，避免类型刚通过检查就被另一个请求停用。
         const types = await this.expenseTypesService.findByIdsForShare(manager, typeIds)
         const enabledById = new Map(types.map((type) => [type.id, type.enabled]))
         const invalidRow = rowsToCheck.find(
@@ -172,6 +187,7 @@ export class ExpenseReportsService {
         }
       }
 
+      // 校验完再写库。总额由服务端按这次保存的全部明细以整数分重算。
       await manager.update(
         ExpenseReportEntity,
         { id: report.id },
@@ -205,6 +221,7 @@ export class ExpenseReportsService {
         }
       }
 
+      // 用同一个事务的 manager 回读刚保存的数据，返回实际顺序和服务端分配的新明细 ID。
       return this.findDetailOrThrow(manager, applicantId, report.id)
     })
   }

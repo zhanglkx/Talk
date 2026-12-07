@@ -1,3 +1,9 @@
+/**
+ * 验证费用日期是否在有效范围内。
+ * @param incurredOn 费用日期，格式为 YYYY-MM-DD。
+ * @param now 当前日期，用于计算报销制度的时间范围。
+ * @returns 如果日期在有效范围内，返回 true；否则返回 false。
+ */
 export function isValidExpenseDate(incurredOn: string, now: Date): boolean {
   let expenseDate: Temporal.PlainDate
 
