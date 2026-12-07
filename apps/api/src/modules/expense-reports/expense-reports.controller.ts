@@ -5,7 +5,7 @@ import {
   type CreateExpenseReportDto,
 } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
-
+import { updateExpenseReportItemSchema } from '@/modules/expense-reports/dto/update-expense-report.dto.js'
 @Controller('expense-reports')
 @UseGuards(ApplicantGuard)
 export class ExpenseReportsController {
@@ -22,5 +22,16 @@ export class ExpenseReportsController {
   @Get(':id')
   findOne(@ApplicantId() applicantId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.expenseReportsService.findOne(applicantId, id)
+  }
+
+  @Post(':id/update')
+  update(
+    @ApplicantId() applicantId: string,
+    // 前端发来的 JSON
+    @Body({ schema: updateExpenseReportItemSchema }) dto: CreateExpenseReportDto,
+    // 请求 URL 里取出 :id
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.expenseReportsService.update(applicantId, id, dto)
   }
 }
