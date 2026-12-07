@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { requestBody } from '@/common/validation/request-body.js'
 import { codePointLength, trimmedText } from '@/common/validation/text.js'
 
-const expenseReportItemSchema = requestBody({
+export const expenseReportItemFields = {
   expenseTypeId: z.uuid({ error: '报销类型 ID 需为 UUID' }),
   amountCents: z
     .int({ error: '金额需为整数分' })
@@ -15,7 +15,9 @@ const expenseReportItemSchema = requestBody({
     .string({ error: '说明需为文本' })
     .refine((value) => codePointLength(value) <= 100, { error: '说明最多 100 字' })
     .default(''),
-})
+}
+
+const expenseReportItemSchema = requestBody(expenseReportItemFields)
 
 export const createExpenseReportSchema = requestBody({
   reason: trimmedText(1, 50, '事由'),
