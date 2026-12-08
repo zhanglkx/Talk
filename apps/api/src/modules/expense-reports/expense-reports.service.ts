@@ -118,6 +118,7 @@ export class ExpenseReportsService {
       })
       // 数据库里面存的旧的数据
       const oldById = new Map(oldItems.map((item) => [item.id, item]))
+      // 这次提交里带了 id 的明细，也就是用户保留下来的旧行
       const keptIds = new Set<string>()
 
       // 逐行校验日期和明细 id。任一行不合法就整单拒绝，不会跳过坏行继续保存。
@@ -138,6 +139,7 @@ export class ExpenseReportsService {
 
         // keptIds 记下本次请求已经认领过的旧明细。旧行里没有这个 id，或同一个 id 再次出现，都拒绝整单。
         if (id !== undefined) {
+          //
           if (!oldItem || keptIds.has(id)) {
             throw toValidationException([
               {
@@ -146,6 +148,7 @@ export class ExpenseReportsService {
               },
             ])
           }
+          // 记下本次请求已经认领过的旧明细
           keptIds.add(id)
         }
 
@@ -163,11 +166,11 @@ export class ExpenseReportsService {
         }
       })
 
-      // 原明细可以保留已停用的原类型，避免管理员停用类型后旧草稿无法保存。
-      // 新增行和换类型的行必须选已启用的类型。
+      // 这一行明细的报销类型，和保存前相比变了没有，销类型变了，expenseTypeId，就会变化
       const rowsToCheck = rows.filter(
         ({ oldItem, values }) => oldItem?.expenseTypeId !== values.expenseTypeId,
       )
+      // 报销类型变化的行和新加的行，类型都要是已经启用的类型
       if (rowsToCheck.length > 0) {
         const typeIds = [...new Set(rowsToCheck.map(({ values }) => values.expenseTypeId))]
         // 在同一个事务中加共享锁，避免类型刚通过检查就被另一个请求停用。
@@ -188,6 +191,7 @@ export class ExpenseReportsService {
       }
 
       // 校验完再写库。总额由服务端按这次保存的全部明细以整数分重算。
+      // UPDATE expense_report SET reason = ?, total_cents = ? WHERE id = ?
       await manager.update(
         ExpenseReportEntity,
         { id: report.id },
@@ -196,16 +200,18 @@ export class ExpenseReportsService {
           totalCents: sumExpenseReportCents(dto.items),
         },
       )
-
+      // 找出被删掉的明细
       const removedIds = oldItems.filter(({ id }) => !keptIds.has(id)).map(({ id }) => id)
       if (removedIds.length > 0) {
         await manager.delete(ExpenseReportItemEntity, {
           reportId: report.id,
+          // 对应 SQL 里的 IN (...)，表示 id 等于列表中任意一个就删除。好处是一条语句删掉多行，不用循环一行一行删。
           id: In(removedIds),
         })
       }
 
       for (const { oldItem, values } of rows) {
+        // 如果是旧的
         if (oldItem) {
           await manager.update(
             ExpenseReportItemEntity,
@@ -213,6 +219,7 @@ export class ExpenseReportsService {
             values,
           )
         } else {
+          //新的
           await manager.insert(ExpenseReportItemEntity, {
             ...values,
             id: randomUUIDv7(),
