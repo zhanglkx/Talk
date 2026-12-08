@@ -18,6 +18,7 @@ import {
   type UpdateExpenseTypeDto,
 } from '@/modules/expense-types/dto/update-expense-type.dto.js'
 import { ExpenseTypeModel } from '@/modules/expense-types/expense-type.model.js'
+import { ExpenseTypeDocs } from '@/modules/expense-types/expense-types.openapi.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
 
 // 只负责接收请求、调用 service、返回结果；业务规则都在 ExpenseTypesService 里。
@@ -36,6 +37,7 @@ export class ExpenseTypesController {
 
   // 新建了一条记录，用 POST 默认的 201 Created
   @Post()
+  @ExpenseTypeDocs.create()
   async create(
     @Body({ schema: createExpenseTypeSchema }) createExpenseTypeDto: CreateExpenseTypeDto,
   ) {

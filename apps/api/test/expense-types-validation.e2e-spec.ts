@@ -6,8 +6,10 @@ import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { QueryFailedError } from 'typeorm'
 import { configureApp } from '@/configure-app.js'
+import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
+import { jsonBodyContract } from './support/openapi-contract.js'
 
 // 模拟 pg 驱动报出的数据库错误，只带过滤判断用到的两个字段
 function databaseError(code: string, constraint: string): QueryFailedError {
@@ -45,6 +47,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
+    configureOpenApi(app)
     await app.init()
   })
 
@@ -56,6 +59,65 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     vi.clearAllMocks()
     repository.existsBy.mockResolvedValue(false)
     repository.insert.mockResolvedValue({})
+  })
+
+  it('新建类型的 OpenAPI 契约与请求、201 成功、400 校验错误和 409 重名响应一致', async () => {
+    const path = '/api/v1/expense-types'
+    const server = app.getHttpServer()
+    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+    const create = document.paths[path].post
+    function contract(payload: { content: Record<string, { schema: object }> }) {
+      expect(payload).toHaveProperty(['content', 'application/json', 'schema'])
+      return jsonBodyContract(
+        payload.content['application/json'].schema,
+        document.components?.schemas,
+      )
+    }
+
+    expect(create.requestBody).toHaveProperty('required', true)
+    const input = contract(create.requestBody)
+    const body = { name: '交通' }
+    expect(input.safeParse(body).success).toBe(true)
+    expect(input.safeParse({ ...body, description: '市内出行' }).success).toBe(true)
+    expect(input.safeParse({ description: '市内出行' }).success).toBe(false)
+    expect(input.safeParse({ ...body, enabled: false }).success).toBe(false)
+
+    const timestamp = new Date('2026-12-08T01:00:00Z')
+    // TypeORM 在 insert 后将数据库生成的时间写回实体，HTTP 层负责序列化为字符串。
+    repository.insert.mockImplementationOnce((row: ExpenseTypeEntity) => {
+      row.createdAt = timestamp
+      row.updatedAt = timestamp
+      return Promise.resolve({})
+    })
+    const created = await request(server).post(path).send(body).expect(201)
+    expect(created.body).toStrictEqual({
+      data: {
+        id: expect.any(String),
+        name: '交通',
+        description: '',
+        enabled: true,
+        createdAt: timestamp.toISOString(),
+        updatedAt: timestamp.toISOString(),
+      },
+      requestId: created.get('X-Request-Id'),
+    })
+    const success = contract(create.responses['201'])
+    expect(success.safeParse(created.body).success).toBe(true)
+    expect(success.safeParse({ ...created.body, data: [created.body.data] }).success).toBe(false)
+    expect(success.safeParse({ data: created.body.data }).success).toBe(false)
+
+    const invalid = await request(server).post(path).send({ name: '   ' }).expect(400)
+    expect(invalid.body.fieldErrors).toContainEqual({ path: ['name'], message: expect.any(String) })
+    const badRequest = contract(create.responses['400'])
+    expect(badRequest.safeParse(invalid.body).success).toBe(true)
+    expect(badRequest.safeParse({ ...invalid.body, fieldErrors: 'name' }).success).toBe(false)
+
+    repository.existsBy.mockResolvedValueOnce(true)
+    const duplicate = await request(server).post(path).send(body).expect(409)
+    expect(duplicate.body.code).toBe(40901)
+    const conflict = contract(create.responses['409'])
+    expect(conflict.safeParse(duplicate.body).success).toBe(true)
+    expect(conflict.safeParse({ ...duplicate.body, code: '40901' }).success).toBe(false)
   })
 
   it('新增时去掉名称和说明的首尾空白再写入', async () => {
