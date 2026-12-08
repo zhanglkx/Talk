@@ -139,7 +139,6 @@ export class ExpenseReportsService {
 
         // keptIds 记下本次请求已经认领过的旧明细。旧行里没有这个 id，或同一个 id 再次出现，都拒绝整单。
         if (id !== undefined) {
-          //
           if (!oldItem || keptIds.has(id)) {
             throw toValidationException([
               {
@@ -166,7 +165,8 @@ export class ExpenseReportsService {
         }
       })
 
-      // 这一行明细的报销类型，和保存前相比变了没有，销类型变了，expenseTypeId，就会变化
+      // 原明细可以保留已停用的原类型，避免管理员停用类型后旧草稿无法保存。
+      // 所以只挑出类型和保存前不一样的行（新加的行没有旧类型，也算在内）。
       const rowsToCheck = rows.filter(
         ({ oldItem, values }) => oldItem?.expenseTypeId !== values.expenseTypeId,
       )

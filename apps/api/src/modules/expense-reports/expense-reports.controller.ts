@@ -1,11 +1,24 @@
-import { Body, Controller, Post, Get, UseGuards, ParseUUIDPipe, Param } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Post,
+  Get,
+  UseGuards,
+  ParseUUIDPipe,
+  Param,
+  HttpStatus,
+  HttpCode,
+} from '@nestjs/common'
 import { ApplicantGuard, ApplicantId } from '@/modules/expense-reports/applicant-identity.js'
 import {
   createExpenseReportSchema,
   type CreateExpenseReportDto,
 } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
-import { updateExpenseReportItemSchema } from '@/modules/expense-reports/dto/update-expense-report.dto.js'
+import {
+  type UpdateExpenseReportDto,
+  updateExpenseReportSchema,
+} from '@/modules/expense-reports/dto/update-expense-report.dto.js'
 @Controller('expense-reports')
 @UseGuards(ApplicantGuard)
 export class ExpenseReportsController {
@@ -25,10 +38,11 @@ export class ExpenseReportsController {
   }
 
   @Post(':id/update')
+  @HttpCode(HttpStatus.OK)
   update(
     @ApplicantId() applicantId: string,
     // 前端发来的 JSON
-    @Body({ schema: updateExpenseReportItemSchema }) dto: CreateExpenseReportDto,
+    @Body({ schema: updateExpenseReportSchema }) dto: UpdateExpenseReportDto,
     // 请求 URL 里取出 :id
     @Param('id', ParseUUIDPipe) id: string,
   ) {
