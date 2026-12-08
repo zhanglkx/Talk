@@ -1,0 +1,187 @@
+import { useRef, useState } from 'react'
+import { Alert, App, Button, Card, Col, Flex, Form, Input, Row, Select } from 'antd'
+import { useLocation, useNavigate } from 'react-router'
+import { ApiError, type ExpenseReportDetail } from '@/api/index.ts'
+import { useExpenseTypes } from '@/features/expense-types/hooks.ts'
+import {
+  expenseDateRange,
+  initialDraftValues,
+  prepareDraft,
+  serverFormIssues,
+  typeChoices,
+  type DraftFormValues,
+  type FormIssue,
+} from '@/features/expense-reports/form-values.ts'
+import { useSaveExpenseReport } from '@/features/expense-reports/hooks.ts'
+
+export default function ExpenseReportForm({ report }: { report?: ExpenseReportDetail }) {
+  const [form] = Form.useForm<DraftFormValues>()
+  // 后台刷新详情时，继续编辑打开页面时的那张表单，保留原行 ID 和未保存的输入。
+  const [original] = useState(report)
+  const [initialValues] = useState(() => initialDraftValues(report))
+  const types = useExpenseTypes()
+  const save = useSaveExpenseReport(original?.id)
+  const submitting = useRef(false)
+  const visibleIssues = useRef<FormIssue[]>([])
+  const [failure, setFailure] = useState('')
+  const { message } = App.useApp()
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  const dateRange = expenseDateRange()
+  const choices = types.data ?? []
+  const cancelPath = original ? `/expense-reports/${original.id}` : '/expense-reports'
+
+  function showIssues(issues: FormIssue[]) {
+    form.setFields([...visibleIssues.current.map(({ name }) => ({ name, errors: [] })), ...issues])
+    visibleIssues.current = issues
+    if (issues.length) form.scrollToField(issues[0].name, { focus: true })
+  }
+
+  function handleFinish(values: DraftFormValues) {
+    if (submitting.current || !types.data) return
+    setFailure('')
+    const result = prepareDraft(values, types.data, original)
+    showIssues(result.issues ?? [])
+    if (result.issues) return
+    // 两次 Enter 可以发生在 mutation 触发重新渲染之前。
+    submitting.current = true
+    // 回调跟随此表单的生命周期。用户已离开时，迟到的响应不会把他带回详情页。
+    save.mutate(result.input, {
+      onSuccess: (saved) => {
+        void message.success('草稿已保存')
+        void navigate(`/expense-reports/${saved.id}${search}`, { replace: true })
+      },
+      onError: (error) => {
+        setFailure(error.message)
+        if (error instanceof ApiError && error.fieldErrors?.length) {
+          showIssues(serverFormIssues(error.fieldErrors))
+          if (error.fieldErrors.some(({ path }) => path.at(-1) === 'expenseTypeId')) {
+            // 编辑期间类型可能被停用，保留已填内容并更新可选项。
+            void types.refetch()
+          }
+        }
+      },
+      onSettled: () => {
+        submitting.current = false
+      },
+    })
+  }
+
+  return (
+    <Form<DraftFormValues>
+      form={form}
+      layout="vertical"
+      initialValues={initialValues}
+      disabled={save.isPending}
+      noValidate
+      onFinish={handleFinish}
+    >
+      <Flex vertical gap="middle">
+        {types.isError && (
+          <Alert
+            type="error"
+            showIcon
+            title="报销类型加载失败"
+            description={types.error.message}
+            action={
+              <Button size="small" loading={types.isFetching} onClick={() => void types.refetch()}>
+                重试
+              </Button>
+            }
+          />
+        )}
+        {types.data && !choices.some((type) => type.enabled) && (
+          <Alert type="warning" showIcon title="暂无已启用的报销类型，新增明细前请先启用类型。" />
+        )}
+        <Form.Item name="reason" label="事由" required style={{ marginBottom: 0 }}>
+          <Input placeholder="例如：客户拜访交通费" />
+        </Form.Item>
+        <Form.List name="items">
+          {(fields, { add, remove }, { errors }) => (
+            <Flex vertical gap="middle">
+              {fields.map(({ key, name }) => {
+                const rowId = form.getFieldValue(['items', name, 'id'])
+                const originalType = original?.items.find((item) => item.id === rowId)?.expenseType
+                return (
+                  <Card
+                    key={key}
+                    size="small"
+                    title={`明细 ${name + 1}`}
+                    extra={
+                      <Button
+                        type="text"
+                        danger
+                        disabled={save.isPending || fields.length <= 1}
+                        onClick={() => remove(name)}
+                      >
+                        移除明细
+                      </Button>
+                    }
+                  >
+                    <Form.Item name={[name, 'id']} hidden>
+                      <Input />
+                    </Form.Item>
+                    <Row gutter={16}>
+                      <Col xs={24} md={8}>
+                        <Form.Item name={[name, 'expenseTypeId']} label="报销类型" required>
+                          <Select
+                            placeholder="选择类型"
+                            loading={types.isFetching}
+                            disabled={save.isPending || !types.data}
+                            options={typeChoices(choices, originalType)}
+                            labelRender={({ label, value }) => {
+                              if (label != null) return label
+                              const previous = choices.find((type) => type.id === value)
+                              return previous ? `${previous.name}（已停用）` : '类型不可用'
+                            }}
+                          />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24} md={8}>
+                        <Form.Item name={[name, 'amountYuan']} label="金额（元）" required>
+                          <Input inputMode="decimal" placeholder="0.00" />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24} md={8}>
+                        <Form.Item name={[name, 'incurredOn']} label="费用发生日期" required>
+                          <Input type="date" min={dateRange.min} max={dateRange.max} />
+                        </Form.Item>
+                      </Col>
+                    </Row>
+                    <Form.Item
+                      name={[name, 'description']}
+                      label="说明"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Input placeholder="选填" />
+                    </Form.Item>
+                  </Card>
+                )
+              })}
+              <Form.ErrorList errors={errors} />
+              <Button
+                type="dashed"
+                onClick={() => add({})}
+                disabled={save.isPending || fields.length >= 20}
+              >
+                添加明细
+              </Button>
+            </Flex>
+          )}
+        </Form.List>
+        {failure && <Alert type="error" showIcon title="保存失败" description={failure} />}
+        <Flex gap="small" justify="end">
+          <Button onClick={() => void navigate(cancelPath + search)}>取消</Button>
+          <Button
+            htmlType="submit"
+            type="primary"
+            loading={save.isPending}
+            disabled={save.isPending || !types.data}
+          >
+            保存草稿
+          </Button>
+        </Flex>
+      </Flex>
+    </Form>
+  )
+}

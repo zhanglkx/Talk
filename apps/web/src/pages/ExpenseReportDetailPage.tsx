@@ -1,6 +1,6 @@
-import { Descriptions, Flex, Table, Tag, Typography } from 'antd'
+import { Button, Descriptions, Flex, Table, Tag, Typography } from 'antd'
 import type { TableProps } from 'antd'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import type { ExpenseReportDetail } from '@/api/index.ts'
 import { formatYuan } from '@/features/expense-reports/display.ts'
 import ExpenseReportLoader from '@/features/expense-reports/ExpenseReportLoader.tsx'
@@ -31,6 +31,7 @@ const columns: TableProps<DraftItem>['columns'] = [
 export default function ExpenseReportDetailPage() {
   const { id } = useParams()
   const { search } = useLocation()
+  const navigate = useNavigate()
   return (
     <ExpenseReportLoader id={id}>
       {(report) => (
@@ -39,7 +40,12 @@ export default function ExpenseReportDetailPage() {
             <Typography.Title level={3} style={{ margin: 0 }}>
               草稿详情
             </Typography.Title>
-            <Link to={{ pathname: '/expense-reports', search }}>返回列表</Link>
+            <Flex align="center" gap="middle">
+              <Link to={{ pathname: '/expense-reports', search }}>返回列表</Link>
+              <Button type="primary" onClick={() => void navigate({ pathname: 'edit', search })}>
+                编辑
+              </Button>
+            </Flex>
           </Flex>
           <Descriptions
             items={[

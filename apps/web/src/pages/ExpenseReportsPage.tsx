@@ -1,9 +1,11 @@
 import { Button, Flex, Input, Typography } from 'antd'
 import type { FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import ExpenseReportList from '@/features/expense-reports/ExpenseReportList.tsx'
 
 export default function ExpenseReportsPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const keyword = params.get('keyword')?.trim() ?? ''
   const requestedPage = Number(params.get('page'))
@@ -30,9 +32,17 @@ export default function ExpenseReportsPage() {
 
   return (
     <Flex vertical gap="middle">
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        报销单
-      </Typography.Title>
+      <Flex justify="space-between" align="center" gap="small" wrap>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          报销单
+        </Typography.Title>
+        <Button
+          type="primary"
+          onClick={() => void navigate({ pathname: 'new', search: location.search })}
+        >
+          新建草稿
+        </Button>
+      </Flex>
       <form key={keyword} role="search" onSubmit={search} onReset={() => showPage(1, '')}>
         <Flex gap="small" wrap>
           <Input

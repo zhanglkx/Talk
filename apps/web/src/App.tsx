@@ -3,6 +3,7 @@ import zhCN from 'antd/locale/zh_CN'
 import { Navigate, Route, Routes } from 'react-router'
 import AppLayout from '@/layouts/AppLayout.tsx'
 import ExpenseReportDetailPage from '@/pages/ExpenseReportDetailPage.tsx'
+import ExpenseReportFormPage from '@/pages/ExpenseReportFormPage.tsx'
 import ExpenseReportsPage from '@/pages/ExpenseReportsPage.tsx'
 import ExpenseTypesPage from '@/pages/ExpenseTypesPage.tsx'
 
@@ -17,7 +18,9 @@ export default function App() {
           <Route path="/" element={<AppLayout />}>
             <Route index element={<Navigate to="/expense-types" replace />} />
             <Route path="expense-reports" element={<ExpenseReportsPage />} />
+            <Route path="expense-reports/new" element={<ExpenseReportFormPage />} />
             <Route path="expense-reports/:id" element={<ExpenseReportDetailPage />} />
+            <Route path="expense-reports/:id/edit" element={<ExpenseReportFormPage />} />
             <Route path="expense-types" element={<ExpenseTypesPage />} />
             <Route
               path="*"
