@@ -45,13 +45,16 @@ export default function ExpenseReportForm({ report }: { report?: ExpenseReportDe
     if (result.issues) return
     // 两次 Enter 可以发生在 mutation 触发重新渲染之前。
     submitting.current = true
-    // 回调跟随此表单的生命周期。用户已离开时，迟到的响应不会把他带回详情页。
+    const formUrl = window.location.href
     save.mutate(result.input, {
       onSuccess: (saved) => {
+        // 浏览器地址可能已经切换，React 却还没卸载旧表单。
+        if (window.location.href !== formUrl) return
         void message.success('草稿已保存')
         void navigate(`/expense-reports/${saved.id}${search}`, { replace: true })
       },
       onError: (error) => {
+        if (window.location.href !== formUrl) return
         setFailure(error.message)
         if (error instanceof ApiError && error.fieldErrors?.length) {
           showIssues(serverFormIssues(error.fieldErrors))
