@@ -8,6 +8,7 @@ import {
   Param,
   HttpStatus,
   HttpCode,
+  Query,
 } from '@nestjs/common'
 import { ApplicantGuard, ApplicantId } from '@/modules/expense-reports/applicant-identity.js'
 import {
@@ -47,5 +48,15 @@ export class ExpenseReportsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.expenseReportsService.update(applicantId, id, dto)
+  }
+
+  @Get()
+  findAll(
+    @ApplicantId() applicantId: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('keyword') keyword?: string,
+  ) {
+    return this.expenseReportsService.findAll(applicantId, { page, pageSize, keyword })
   }
 }

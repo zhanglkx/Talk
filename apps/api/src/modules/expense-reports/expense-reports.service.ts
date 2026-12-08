@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { In, type DataSource, type EntityManager } from 'typeorm'
+import { In, ILike, type DataSource, type EntityManager, type FindOptionsWhere } from 'typeorm'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { sumExpenseReportCents } from '@/modules/expense-reports/expense-report-total.js'
@@ -231,6 +231,42 @@ export class ExpenseReportsService {
       // 用同一个事务的 manager 回读刚保存的数据，返回实际顺序和服务端分配的新明细 ID。
       return this.findDetailOrThrow(manager, applicantId, report.id)
     })
+  }
+
+  async findAll(
+    applicantId: string,
+    options: { page?: string; pageSize?: string; keyword?: string },
+  ) {
+    const { page = '1', pageSize = '10', keyword } = options
+
+    const pageNum = Number(page) <= 1 ? 1 : Number(page)
+    const pageSizeNum = Number(pageSize) <= 1 ? 10 : Number(pageSize)
+
+    const where: FindOptionsWhere<ExpenseReportEntity> = {
+      applicantId,
+      status: 'draft',
+    }
+
+    const searchTerm = keyword?.trim()
+
+    if (searchTerm) {
+      const escaped = searchTerm.replace(/[%_\\]/g, (char) => `\\${char}`)
+      where.reason = ILike(`%${escaped}%`)
+    }
+
+    const [items, total] = await this.dataSource.manager.findAndCount(ExpenseReportEntity, {
+      where,
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (pageNum - 1) * pageSizeNum,
+      take: pageSizeNum,
+    })
+
+    return {
+      items,
+      total,
+      page: pageNum,
+      pageSize: pageSizeNum,
+    }
   }
 
   /**
