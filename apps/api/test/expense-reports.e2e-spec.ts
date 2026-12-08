@@ -7,6 +7,7 @@ import type { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
 import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
+import type { GetExpenseReportDto } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.module.js'
@@ -19,6 +20,12 @@ const validBody = { reason: '交', items: [item] }
 const createDraft = vi.fn((applicantId: string, dto: CreateExpenseReportDto) => ({
   applicantId,
   ...dto,
+}))
+const listDrafts = vi.fn((_applicantId: string, { page, pageSize }: GetExpenseReportDto) => ({
+  items: [],
+  total: 0,
+  page,
+  pageSize,
 }))
 
 async function createApp({
@@ -34,7 +41,7 @@ async function createApp({
     .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
     .useValue({})
     .overrideProvider(ExpenseReportsService)
-    .useValue({ create: createDraft })
+    .useValue({ create: createDraft, findAll: listDrafts })
 
   if (applicantIdResolver) {
     builder.overrideProvider(APPLICANT_ID_RESOLVER).useValue(applicantIdResolver)
@@ -46,7 +53,7 @@ async function createApp({
   return app
 }
 
-describe('新建草稿的申请人与请求结构 (e2e)', () => {
+describe('草稿接口的申请人与请求参数 (e2e)', () => {
   let app: INestApplication<App>
 
   beforeAll(async () => {
@@ -64,6 +71,42 @@ describe('新建草稿的申请人与请求结构 (e2e)', () => {
 
   afterAll(async () => {
     await app.close()
+  })
+
+  it.each([
+    { name: '省略分页', query: {}, expected: { page: 1, pageSize: 10 } },
+    {
+      name: '指定分页和关键词',
+      query: { page: '2', pageSize: '1', keyword: '  打车  ' },
+      expected: { page: 2, pageSize: 1, keyword: '打车' },
+    },
+  ])('列表在$name时向 Service 传入校验后的查询参数', async ({ query, expected }) => {
+    await request(app.getHttpServer()).get(path).query(query).expect(200)
+
+    expect(listDrafts).toHaveBeenCalledExactlyOnceWith(expect.any(String), expected)
+  })
+
+  it('列表拒绝重复的页码并在 400 响应中指出字段', async () => {
+    const response = await request(app.getHttpServer()).get(`${path}?page=1&page=2`).expect(400)
+
+    expect(response.body).toMatchObject({
+      code: 400,
+      fieldErrors: [{ path: ['page'], message: expect.any(String) }],
+    })
+    expect(listDrafts).not.toHaveBeenCalled()
+  })
+
+  it('列表拒绝用查询参数指定申请人', async () => {
+    const response = await request(app.getHttpServer())
+      .get(path)
+      .query({ applicantId: randomUUIDv7() })
+      .expect(400)
+
+    expect(response.body).toMatchObject({
+      code: 400,
+      message: expect.stringContaining('applicantId'),
+    })
+    expect(listDrafts).not.toHaveBeenCalled()
   })
 
   it('接受事由、明细条数和金额的下限，交付已整理的 DTO', async () => {

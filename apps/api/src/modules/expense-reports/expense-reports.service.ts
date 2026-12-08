@@ -10,6 +10,7 @@ import { isValidExpenseDate } from '@/modules/expense-reports/expense-report-dat
 import { toValidationException } from '@/common/validation/validation-exception.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
 import type { UpdateExpenseReportDto } from '@/modules/expense-reports/dto/update-expense-report.dto.js'
+import type { GetExpenseReportDto } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
 
 const EXPENSE_REPORT_NOT_FOUND = 40402
 
@@ -233,14 +234,8 @@ export class ExpenseReportsService {
     })
   }
 
-  async findAll(
-    applicantId: string,
-    options: { page?: string; pageSize?: string; keyword?: string },
-  ) {
-    const { page = '1', pageSize = '10', keyword } = options
-
-    const pageNum = Number(page) <= 1 ? 1 : Number(page)
-    const pageSizeNum = Number(pageSize) <= 1 ? 10 : Number(pageSize)
+  async findAll(applicantId: string, options: GetExpenseReportDto) {
+    const { page, pageSize, keyword } = options
 
     const where: FindOptionsWhere<ExpenseReportEntity> = {
       applicantId,
@@ -256,16 +251,24 @@ export class ExpenseReportsService {
 
     const [items, total] = await this.dataSource.manager.findAndCount(ExpenseReportEntity, {
       where,
+      select: {
+        id: true,
+        reason: true,
+        status: true,
+        totalCents: true,
+        createdAt: true,
+        updatedAt: true,
+      },
       order: { createdAt: 'DESC', id: 'DESC' },
-      skip: (pageNum - 1) * pageSizeNum,
-      take: pageSizeNum,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     })
 
     return {
       items,
       total,
-      page: pageNum,
-      pageSize: pageSizeNum,
+      page,
+      pageSize,
     }
   }
 

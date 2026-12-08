@@ -20,6 +20,11 @@ import {
   type UpdateExpenseReportDto,
   updateExpenseReportSchema,
 } from '@/modules/expense-reports/dto/update-expense-report.dto.js'
+import {
+  getExpenseReportSchema,
+  type GetExpenseReportDto,
+} from '@/modules/expense-reports/dto/get-expense-report.dto.js'
+
 @Controller('expense-reports')
 @UseGuards(ApplicantGuard)
 export class ExpenseReportsController {
@@ -53,10 +58,8 @@ export class ExpenseReportsController {
   @Get()
   findAll(
     @ApplicantId() applicantId: string,
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('keyword') keyword?: string,
+    @Query({ schema: getExpenseReportSchema }) dto: GetExpenseReportDto,
   ) {
-    return this.expenseReportsService.findAll(applicantId, { page, pageSize, keyword })
+    return this.expenseReportsService.findAll(applicantId, dto)
   }
 }
