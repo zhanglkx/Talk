@@ -5,6 +5,7 @@ import { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
 import { configureOpenApi } from '@/configure-openapi.js'
 import { HealthModule } from '@/health/health.module.js'
+import { jsonBodyContract } from './support/openapi-contract.js'
 
 describe('HealthController (e2e)', () => {
   let app: INestApplication<App>
@@ -41,6 +42,32 @@ describe('HealthController (e2e)', () => {
       openapi: expect.stringMatching(/^3\.0\.\d+$/),
       paths: { '/api/v1/health': { get: expect.any(Object) } },
     })
+  })
+
+  it('健康检查的 OpenAPI 200 定义与实际 JSON 一致，并要求 data.status 和 requestId', async () => {
+    const server = app.getHttpServer()
+    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+    const ok = document.paths['/api/v1/health'].get.responses['200']
+    expect(ok).toHaveProperty(['content', 'application/json', 'schema'])
+
+    const contract = jsonBodyContract(
+      ok.content['application/json'].schema,
+      document.components?.schemas,
+    )
+    const { body } = await request(server).get('/api/v1/health').expect(200)
+    expect(contract.safeParse(body).success).toBe(true)
+
+    const { data, requestId } = body
+    for (const invalid of [
+      { data },
+      { requestId },
+      { data: {}, requestId },
+      { data: { status: 'offline' }, requestId },
+      { data: { status: 123 }, requestId },
+      { data, requestId: 123 },
+    ]) {
+      expect(contract.safeParse(invalid).success).toBe(false)
+    }
   })
 
   it('GET /api/v1/missing 返回 404、统一错误码和同一个请求 ID', async () => {

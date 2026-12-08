@@ -5,6 +5,7 @@ import { getRepositoryToken } from '@nestjs/typeorm'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
+import { configureOpenApi } from '@/configure-openapi.js'
 import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import type { GetExpenseReportDto } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
@@ -13,6 +14,7 @@ import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.en
 import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.module.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { jsonBodyContract } from './support/openapi-contract.js'
 
 const path = '/api/v1/expense-reports'
 const item = { expenseTypeId: randomUUIDv7(), amountCents: 1, incurredOn: '2026-12-01' }
@@ -49,6 +51,7 @@ async function createApp({
   const fixture = await builder.compile()
   const app: INestApplication<App> = fixture.createNestApplication()
   configureApp(app)
+  configureOpenApi(app)
   await app.init()
   return app
 }
@@ -71,6 +74,114 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
 
   afterAll(async () => {
     await app.close()
+  })
+
+  describe('生成的 OpenAPI 文档', () => {
+    async function readDocument() {
+      const { body } = await request(app.getHttpServer()).get('/api/v1/openapi.json').expect(200)
+      return {
+        create: body.paths[path].post,
+        list: body.paths[path].get,
+        detail: body.paths[`${path}/{id}`].get,
+        update: body.paths[`${path}/{id}/update`].post,
+        contract: (payload: { content: Record<string, { schema: object }> }) =>
+          jsonBodyContract(payload.content['application/json'].schema, body.components?.schemas),
+      }
+    }
+
+    it('新建和编辑均接收整张草稿，只有编辑允许明细携带原 ID', async () => {
+      const { create, update, contract } = await readDocument()
+      const existingItem = { ...validBody, items: [{ ...item, id: randomUUIDv7() }] }
+      expect(create.requestBody.required).toBe(true)
+      expect(update.requestBody.required).toBe(true)
+      const createBody = contract(create.requestBody)
+      const updateBody = contract(update.requestBody)
+      expect(createBody.safeParse(validBody).success).toBe(true)
+      expect(createBody.safeParse(existingItem).success).toBe(false)
+      expect(updateBody.safeParse(validBody).success).toBe(true)
+      expect(updateBody.safeParse(existingItem).success).toBe(true)
+      expect(updateBody.safeParse({ reason: '打车' }).success).toBe(false)
+    })
+
+    it('新建 201、详情和编辑 200 均返回含类型信息的明细，列表 200 返回分页摘要', async () => {
+      const { create, detail, update, list, contract } = await readDocument()
+      const summary = {
+        id: randomUUIDv7(),
+        reason: '打车',
+        status: 'draft',
+        totalCents: 1,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }
+      const line = {
+        id: randomUUIDv7(),
+        amountCents: 1,
+        incurredOn: item.incurredOn,
+        description: '',
+        expenseType: { id: item.expenseTypeId, name: '交通', enabled: true },
+      }
+      const requestId = randomUUIDv7()
+      const draft = { data: { ...summary, items: [line] }, requestId }
+      for (const response of [
+        create.responses['201'],
+        detail.responses['200'],
+        update.responses['200'],
+      ]) {
+        const schema = contract(response)
+        expect(schema.safeParse(draft).success).toBe(true)
+        expect(schema.safeParse({ data: draft.data }).success).toBe(false)
+        expect(schema.safeParse({ data: summary, requestId }).success).toBe(false)
+        expect(schema.safeParse({ data: { ...summary, items: [item] }, requestId }).success).toBe(
+          false,
+        )
+      }
+      const page = contract(list.responses['200'])
+      expect(
+        page.safeParse({ data: { items: [summary], total: 1, page: 1, pageSize: 10 }, requestId })
+          .success,
+      ).toBe(true)
+      expect(page.safeParse(draft).success).toBe(false)
+    })
+
+    it('公布分页和 UUID 参数，并用统一错误格式描述无效请求、身份缺失和草稿不存在', async () => {
+      const { create, list, detail, update, contract } = await readDocument()
+      for (const name of ['page', 'pageSize', 'keyword']) {
+        expect(list.parameters).toContainEqual(expect.objectContaining({ name, in: 'query' }))
+      }
+      for (const route of [detail, update]) {
+        expect(route.parameters).toContainEqual(
+          expect.objectContaining({
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: expect.objectContaining({ format: 'uuid' }),
+          }),
+        )
+        expect(
+          contract(route.responses['404']).safeParse({
+            code: 40402,
+            message: '草稿不存在',
+            requestId: randomUUIDv7(),
+          }).success,
+        ).toBe(true)
+      }
+      const invalid = await request(app.getHttpServer())
+        .post(path)
+        .send({ ...validBody, items: [{ ...item, amountCents: 0 }] })
+        .expect(400)
+      for (const route of [create, list, detail, update]) {
+        expect(contract(route.responses['400']).safeParse(invalid.body).success).toBe(true)
+        const unauthorized = contract(route.responses['401'])
+        expect(
+          unauthorized.safeParse({
+            code: 401,
+            message: '缺少申请人身份',
+            requestId: randomUUIDv7(),
+          }).success,
+        ).toBe(true)
+        expect(unauthorized.safeParse({ message: '缺少申请人身份' }).success).toBe(false)
+      }
+    })
   })
 
   it.each([
