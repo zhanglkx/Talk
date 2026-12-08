@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
+import { configureOpenApi } from '@/configure-openapi.js'
 import { HealthModule } from '@/health/health.module.js'
 
 describe('HealthController (e2e)', () => {
@@ -18,6 +19,7 @@ describe('HealthController (e2e)', () => {
     app = moduleFixture.createNestApplication()
     // 和 main.ts 用同一份配置，否则测试里的应用没有 /api/v1 前缀
     configureApp(app)
+    configureOpenApi(app)
     await app.init()
   })
 
@@ -27,6 +29,18 @@ describe('HealthController (e2e)', () => {
 
     expect.soft(requestId).toEqual(expect.stringMatching(/\S/))
     expect(response.body).toStrictEqual({ data: { status: 'ok' }, requestId })
+  })
+
+  it('GET /api/v1/openapi.json 返回含健康检查路由的 OpenAPI 3.0 文档', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/openapi.json')
+      .expect(200)
+      .expect('Content-Type', /application\/json/)
+
+    expect(response.body).toMatchObject({
+      openapi: expect.stringMatching(/^3\.0\.\d+$/),
+      paths: { '/api/v1/health': { get: expect.any(Object) } },
+    })
   })
 
   it('GET /api/v1/missing 返回 404、统一错误码和同一个请求 ID', async () => {
