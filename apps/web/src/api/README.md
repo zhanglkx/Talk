@@ -4,16 +4,17 @@
 
 - `http/client.ts` 统一管理 `/api/v1` 前缀、10 秒默认超时和 AbortSignal。成功 JSON 采用 `{ data, requestId }` 格式，客户端检查这两项后只返回 `data`。204 空响应返回 `undefined`。每次调用发送一次请求，重试由调用层按业务语义决定。
 - `http/errors.ts`：将错误转为 `ApiError`，保留 `kind`、HTTP `status`、服务端提供的整数错误码 `code`、`requestId` 和可选的 `fieldErrors`（每项 `path` + `message`，结构不合格时整组忽略，5xx 不保留）。兼容当前 Nest 错误和校验提示数组；5xx 使用统一提示。错误对象不保存原始请求体和认证配置。
-- `health/`、`expense-types/`：按业务集中维护接口方法和类型；内部通过具体路径导入 HTTP 客户端，避免公共入口的循环依赖。
+- `health/`、`expense-types/`、`expense-reports/` 各自维护方法和业务类型别名，通过公共 HTTP 客户端收发请求。输入、查询参数及返回数据的类型来自生成文件。
 - `index.ts`：页面与业务 Hook 的公共入口，显式导出业务 API、类型和公共错误，不导出 HTTP 实例。
 
 ## 调用
 
 ```ts
-import { expenseTypesApi } from '@/api/index.ts'
+import { expenseReportsApi, expenseTypesApi } from '@/api/index.ts'
 
 const rows = await expenseTypesApi.list()
 const created = await expenseTypesApi.create({ name: '差旅', description: '虚构出差费用' })
+const drafts = await expenseReportsApi.list({ page: 1, keyword: '差旅' })
 ```
 
 接入 TanStack Query 时，将它提供的 `signal` 透传给 `expenseTypesApi.list({ signal })`，组件卸载或查询取消时即可终止请求。
@@ -31,8 +32,15 @@ const created = await expenseTypesApi.create({ name: '差旅', description: '虚
 
 请求层只返回数据或抛出错误。表单反馈、通知、登录跳转等行为由 UI 或认证业务模块处理。
 
-## 新增接口
+## 更新接口类型
 
-在 `src/api/<业务>/` 中定义接口方法与类型，复用公共客户端，再从 `src/api/index.ts` 显式导出。当前类型手写，W2 接入 OpenAPI 时由业务模块引用生成类型，页面调用入口保持稳定。
+后端修改接口契约后，启动本地 API，等到 [OpenAPI 文档](http://127.0.0.1:3000/api/v1/openapi.json) 可访问，再从仓库根目录运行：
+
+```sh
+pnpm --filter @xinghe/web run api:generate
+pnpm --filter @xinghe/web run typecheck
+```
+
+生成命令读取本地文档、写入并格式化 `apps/web/src/generated/openapi.ts`。将生成结果随接口改动一起提交。业务模块从 `operations` 取请求体和查询参数，从 `components` 取成功响应中 `data` 的模型，再从 `src/api/index.ts` 显式导出业务方法和类型。
 
 `pnpm --filter @xinghe/web test` 运行本机虚构 HTTP 服务上的契约测试，不依赖真实 API、数据库或 `.env`；`pnpm typecheck` 同时检查测试类型。`pnpm lint` 检查直接使用请求库和页面越过业务 API 的行为。

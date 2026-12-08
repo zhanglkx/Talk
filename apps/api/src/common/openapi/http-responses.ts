@@ -10,7 +10,7 @@ import type { FieldError } from '@/common/field-error.js'
 
 const requestId = { type: 'string', format: 'uuid' } as const
 const headers = {
-  'X-Request-Id': { description: '与响应体中的 requestId 相同', schema: requestId },
+  'X-Request-Id': { description: '与响应体中的 requestId 相同', required: true, schema: requestId },
 }
 
 class FieldErrorModel implements FieldError {

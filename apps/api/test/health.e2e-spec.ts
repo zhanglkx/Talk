@@ -48,6 +48,7 @@ describe('HealthController (e2e)', () => {
     const server = app.getHttpServer()
     const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
     const ok = document.paths['/api/v1/health'].get.responses['200']
+    expect(ok.headers['X-Request-Id']).toMatchObject({ required: true, schema: { format: 'uuid' } })
     expect(ok).toHaveProperty(['content', 'application/json', 'schema'])
 
     const contract = jsonBodyContract(

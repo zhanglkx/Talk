@@ -1,19 +1,7 @@
-// 本周手写接口契约，W2 改为引用 OpenAPI 生成类型。
-export interface ExpenseType {
-  id: string
-  name: string
-  description: string
-  enabled: boolean
-  createdAt: string
-  updatedAt: string
-}
+import type { components, operations } from '@/generated/openapi.ts'
 
-export interface CreateExpenseTypeInput {
-  name: string
-  description?: string
-}
-
-export interface UpdateExpenseTypeInput {
-  name?: string
-  description?: string
-}
+export type ExpenseType = components['schemas']['ExpenseTypeModel']
+export type CreateExpenseTypeInput =
+  operations['ExpenseTypesController_create']['requestBody']['content']['application/json']
+export type UpdateExpenseTypeInput =
+  operations['ExpenseTypesController_update']['requestBody']['content']['application/json']

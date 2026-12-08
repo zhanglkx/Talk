@@ -7,6 +7,15 @@ export type {
   CreateExpenseTypeInput,
   UpdateExpenseTypeInput,
 } from '@/api/expense-types/types.ts'
+export { expenseReportsApi } from '@/api/expense-reports/index.ts'
+export type {
+  CreateExpenseReportInput,
+  ExpenseReportDetail,
+  ExpenseReportListQuery,
+  ExpenseReportPage,
+  ExpenseReportSummary,
+  UpdateExpenseReportInput,
+} from '@/api/expense-reports/types.ts'
 export { ApiError, isRequestCanceled } from '@/api/http/errors.ts'
 export type { ApiErrorKind, FieldError } from '@/api/http/errors.ts'
 export type { RequestOptions } from '@/api/http/client.ts'

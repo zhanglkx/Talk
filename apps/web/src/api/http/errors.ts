@@ -1,13 +1,11 @@
 import axios from 'axios'
+import type { components } from '@/generated/openapi.ts'
 
 export type ApiErrorKind =
   'http' | 'network' | 'timeout' | 'canceled' | 'invalid-response' | 'unknown'
 
 // path 与 antd Form 的 NamePath 同形，表单可直接交给 form.setFields 定位到字段。
-export interface FieldError {
-  path: (string | number)[]
-  message: string
-}
+export type FieldError = components['schemas']['FieldErrorModel']
 
 interface ApiErrorOptions {
   kind: ApiErrorKind

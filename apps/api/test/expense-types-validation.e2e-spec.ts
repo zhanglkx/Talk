@@ -36,6 +36,8 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       name: '交通',
       description: '',
       enabled: true,
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      updatedAt: new Date('2026-12-01T00:00:00Z'),
     })
   }
 
@@ -61,11 +63,10 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     repository.insert.mockResolvedValue({})
   })
 
-  it('新建类型的 OpenAPI 契约与请求、201 成功、400 校验错误和 409 重名响应一致', async () => {
-    const path = '/api/v1/expense-types'
-    const server = app.getHttpServer()
-    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
-    const create = document.paths[path].post
+  async function readPostOperation(path: string) {
+    const { body: document } = await request(app.getHttpServer())
+      .get('/api/v1/openapi.json')
+      .expect(200)
     function contract(payload: { content: Record<string, { schema: object }> }) {
       expect(payload).toHaveProperty(['content', 'application/json', 'schema'])
       return jsonBodyContract(
@@ -73,6 +74,13 @@ describe('报销类型请求校验与重名 (e2e)', () => {
         document.components?.schemas,
       )
     }
+    return { operation: document.paths[path].post, contract }
+  }
+
+  it('新建类型的 OpenAPI 契约与请求、201 成功、400 校验错误和 409 重名响应一致', async () => {
+    const path = '/api/v1/expense-types'
+    const server = app.getHttpServer()
+    const { operation: create, contract } = await readPostOperation(path)
 
     expect(create.requestBody).toHaveProperty('required', true)
     const input = contract(create.requestBody)
@@ -119,6 +127,48 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     expect(conflict.safeParse(duplicate.body).success).toBe(true)
     expect(conflict.safeParse({ ...duplicate.body, code: '40901' }).success).toBe(false)
   })
+
+  it.each(['update', 'disable', 'enable'] as const)(
+    '%s 的 OpenAPI 记录 UUID 参数、200 单条记录、400 非法 ID 和 404 不存在',
+    async (action) => {
+      const route = `/api/v1/expense-types/{id}/${action}`
+      const { operation, contract } = await readPostOperation(route)
+      expect(operation.parameters).toContainEqual(
+        expect.objectContaining({
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: expect.objectContaining({ type: 'string', format: 'uuid' }),
+        }),
+      )
+      const body = action === 'update' ? { description: '差旅' } : undefined
+      if (action !== 'update') expect(operation.requestBody).toBeUndefined()
+      const post = (id: string) => {
+        const req = request(app.getHttpServer()).post(route.replace('{id}', id))
+        return body ? req.send(body) : req
+      }
+      const record = existing()
+      record.enabled = action !== 'enable'
+      repository.findOneBy.mockResolvedValueOnce(record)
+      const ok = await post(record.id).expect(200)
+      expect(ok.body.data).toMatchObject({
+        id: record.id,
+        description: action === 'update' ? '差旅' : '',
+        enabled: action !== 'disable',
+      })
+      const success = contract(operation.responses['200'])
+      expect(success.safeParse(ok.body).success).toBe(true)
+      expect(success.safeParse({ ...ok.body, data: [ok.body.data] }).success).toBe(false)
+
+      const invalid = await post('abc').expect(400)
+      expect(invalid.body.code).toBe(400)
+      expect(contract(operation.responses['400']).safeParse(invalid.body).success).toBe(true)
+      repository.findOneBy.mockResolvedValueOnce(null)
+      const missing = await post(randomUUIDv7()).expect(404)
+      expect(missing.body.code).toBe(40401)
+      expect(contract(operation.responses['404']).safeParse(missing.body).success).toBe(true)
+    },
+  )
 
   it('新增时去掉名称和说明的首尾空白再写入', async () => {
     const response = await request(app.getHttpServer())
@@ -228,6 +278,18 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   })
 
   it('编辑时名称和说明都没传返回 400', async () => {
+    const { operation, contract } = await readPostOperation('/api/v1/expense-types/{id}/update')
+    expect(operation.requestBody.required).toBe(true)
+    const input = contract(operation.requestBody)
+    for (const body of [
+      { name: '住宿' },
+      { description: '' },
+      { name: '住宿', description: '酒店' },
+    ]) {
+      expect(input.safeParse(body).success).toBe(true)
+    }
+    expect(input.safeParse({}).success).toBe(false)
+    expect(input.safeParse({ name: '住宿', enabled: false }).success).toBe(false)
     const response = await request(app.getHttpServer())
       .post(`/api/v1/expense-types/${randomUUIDv7()}/update`)
       .send({})
@@ -237,6 +299,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       code: 400,
       message: '请求参数不合法：至少修改名称或说明中的一项',
     })
+    expect(contract(operation.responses['400']).safeParse(response.body).success).toBe(true)
     expect(repository.findOneBy).not.toHaveBeenCalled()
   })
 
@@ -266,6 +329,8 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       .expect(409)
 
     expect(response.body).toMatchObject({ code: 40901 })
+    const { operation, contract } = await readPostOperation('/api/v1/expense-types/{id}/update')
+    expect(contract(operation.responses['409']).safeParse(response.body).success).toBe(true)
   })
 
   it('其他唯一约束冲突不当作重名，按未知错误返回 500', async () => {
