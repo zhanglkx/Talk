@@ -4,12 +4,17 @@ import ApiStatus from '@/layouts/ApiStatus.tsx'
 
 const { Header, Sider, Content } = Layout
 
-const menuItems = [{ key: '/expense-types', label: <Link to="/expense-types">报销类型</Link> }]
+const menuItems = [
+  { key: '/expense-reports', label: <Link to="/expense-reports">报销单</Link> },
+  { key: '/expense-types', label: <Link to="/expense-types">报销类型</Link> },
+]
 
 export default function AppLayout() {
   const { token } = theme.useToken()
   // 选中项跟随路由，直接访问、刷新和浏览器前进后退时也能保持一致
-  const expenseTypesMatch = useMatch('/expense-types')
+  const reportsMatch = useMatch('/expense-reports/*')
+  const typesMatch = useMatch('/expense-types')
+  const selectedKey = reportsMatch?.pathnameBase ?? typesMatch?.pathnameBase
   const divider = `1px solid ${token.colorBorderSecondary}`
 
   return (
@@ -33,7 +38,7 @@ export default function AppLayout() {
         <Sider width={200} theme="light" style={{ borderInlineEnd: divider }}>
           <Menu
             mode="inline"
-            selectedKeys={expenseTypesMatch ? ['/expense-types'] : []}
+            selectedKeys={selectedKey ? [selectedKey] : []}
             items={menuItems}
             style={{ borderInlineEnd: 'none' }}
           />
@@ -41,6 +46,7 @@ export default function AppLayout() {
         <Content
           style={{
             margin: 24,
+            minWidth: 0,
             padding: 24,
             background: token.colorBgContainer,
             borderRadius: token.borderRadiusLG,
