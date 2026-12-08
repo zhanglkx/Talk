@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common'
+import { ApiSuccessResponse } from '@/common/openapi/http-responses.js'
 import {
   createExpenseTypeSchema,
   type CreateExpenseTypeDto,
@@ -16,6 +17,7 @@ import {
   updateExpenseTypeSchema,
   type UpdateExpenseTypeDto,
 } from '@/modules/expense-types/dto/update-expense-type.dto.js'
+import { ExpenseTypeModel } from '@/modules/expense-types/expense-type.model.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
 
 // 只负责接收请求、调用 service、返回结果；业务规则都在 ExpenseTypesService 里。
@@ -27,6 +29,7 @@ export class ExpenseTypesController {
   constructor(private readonly expenseTypesService: ExpenseTypesService) {}
 
   @Get()
+  @ApiSuccessResponse(HttpStatus.OK, [ExpenseTypeModel], '报销类型列表，包含已停用的类型')
   async findAll() {
     return this.expenseTypesService.findAll()
   }

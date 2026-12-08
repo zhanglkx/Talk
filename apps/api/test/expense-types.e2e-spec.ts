@@ -15,22 +15,26 @@ import { getRepositoryToken } from '@nestjs/typeorm'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
+import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
+import { jsonBodyContract } from './support/openapi-contract.js'
 
 describe('ExpenseTypesController (e2e)', () => {
   let app: INestApplication<App>
   const existsBy = vi.fn()
+  const find = vi.fn()
 
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({ imports: [ExpenseTypesModule] })
       .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
-      .useValue({ findOneBy: vi.fn().mockResolvedValue(null), existsBy })
+      .useValue({ find, findOneBy: vi.fn().mockResolvedValue(null), existsBy })
       .compile()
 
     app = moduleFixture.createNestApplication()
     configureApp(app)
+    configureOpenApi(app)
     await app.init()
   })
 
@@ -40,6 +44,54 @@ describe('ExpenseTypesController (e2e)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('列表的 OpenAPI 200 定义接受空数组和实际类型记录，并要求完整的六个字段', async () => {
+    const path = '/api/v1/expense-types'
+    const server = app.getHttpServer()
+    const record = {
+      id: randomUUID(),
+      name: '交通',
+      description: '',
+      enabled: false,
+      createdAt: new Date('2026-12-01T02:00:00Z'),
+      updatedAt: new Date('2026-12-02T03:00:00Z'),
+    } satisfies ExpenseTypeEntity
+    find.mockResolvedValueOnce([]).mockResolvedValueOnce([record])
+
+    const empty = await request(server).get(path).expect(200)
+    const populated = await request(server).get(path).expect(200)
+    const requestId = populated.get('X-Request-Id')
+    const item = {
+      ...record,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    }
+    expect(empty.body).toStrictEqual({ data: [], requestId: empty.get('X-Request-Id') })
+    expect(populated.body).toStrictEqual({ data: [item], requestId })
+
+    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+    const ok = document.paths[path].get.responses['200']
+    expect(ok).toHaveProperty(['content', 'application/json', 'schema'])
+    const contract = jsonBodyContract(
+      ok.content['application/json'].schema,
+      document.components?.schemas,
+    )
+    expect(contract.safeParse(empty.body).success).toBe(true)
+    expect(contract.safeParse(populated.body).success).toBe(true)
+    // 旧版本允许保存空名称，列表仍会原样返回这些记录。
+    expect(contract.safeParse({ data: [{ ...item, name: '' }], requestId }).success).toBe(true)
+    expect(contract.safeParse({ data: [] }).success).toBe(false)
+    expect(contract.safeParse({ data: item, requestId }).success).toBe(false)
+    for (const key of Object.keys(item)) {
+      expect(
+        contract.safeParse({ data: [{ ...item, [key]: undefined }], requestId }).success,
+        key,
+      ).toBe(false)
+    }
+    for (const invalid of [{ enabled: 'false' }, { createdAt: '昨天' }, { updatedAt: '今天' }]) {
+      expect(contract.safeParse({ data: [{ ...item, ...invalid }], requestId }).success).toBe(false)
+    }
   })
 
   it('停用不存在的报销类型时返回 404、业务错误码和同一个请求 ID', async () => {

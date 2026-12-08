@@ -48,11 +48,14 @@ class ErrorResponseModel {
 // 成功响应由 SuccessResponseInterceptor 包一层，业务模块只提供 data 的模型。
 export function ApiSuccessResponse(
   status: HttpStatus.OK | HttpStatus.CREATED,
-  dataModel: Type<unknown>,
+  dataModel: Type<unknown> | [Type<unknown>],
   description: string,
 ) {
+  const isArray = Array.isArray(dataModel)
+  const model = isArray ? dataModel[0] : dataModel
+  const modelRef = { $ref: getSchemaPath(model) }
   return applyDecorators(
-    ApiExtraModels(dataModel),
+    ApiExtraModels(model),
     ApiResponse({
       status,
       description,
@@ -60,7 +63,7 @@ export function ApiSuccessResponse(
       schema: {
         type: 'object',
         required: ['data', 'requestId'],
-        properties: { data: { $ref: getSchemaPath(dataModel) }, requestId },
+        properties: { data: isArray ? { type: 'array', items: modelRef } : modelRef, requestId },
       },
     }),
   )
