@@ -1,4 +1,5 @@
-import { Column, Entity, PrimaryColumn, Unique } from 'typeorm'
+import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn, Unique } from 'typeorm'
 
 @Entity({ name: 'employees' })
 @Unique('uq_employees_uid', ['uid'])
@@ -20,4 +21,11 @@ export class EmployeeEntity {
 
   @Column({ type: 'boolean', default: true })
   enabled: boolean
+
+  @Column({ type: 'uuid', name: 'department_id' })
+  departmentId: string
+
+  @ManyToOne(() => DepartmentEntity, { nullable: false, onDelete: 'RESTRICT', onUpdate: 'CASCADE' })
+  @JoinColumn({ name: 'department_id', foreignKeyConstraintName: 'fk_employees_department' })
+  department: DepartmentEntity
 }
