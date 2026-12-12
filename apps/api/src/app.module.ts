@@ -5,6 +5,7 @@ import { validateEnvironment } from '@/config/environment.js'
 import { HealthModule } from '@/health/health.module.js'
 import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.module.js'
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
+import { OrganizationModule } from '@/modules/organization/organization.module.js'
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module
       inject: [ConfigService],
     }),
     HealthModule,
+    OrganizationModule,
     ExpenseTypesModule,
     ExpenseReportsModule,
   ],

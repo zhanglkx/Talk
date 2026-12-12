@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto'
+import { Test, type TestingModule } from '@nestjs/testing'
 import { DataSource, type QueryRunner } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateExpenseTypes1793351626145 } from '@/database/migrations/1793351626145-CreateExpenseTypes.js'
@@ -10,16 +11,19 @@ import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
 describe('员工与部门（PostgreSQL）', () => {
-  const db = new DataSource({
-    type: 'postgres',
-    ...readTestDatabaseConnection(process.env),
-    entities: [DepartmentEntity, EmployeeEntity],
-    synchronize: false,
-  })
+  let moduleRef: TestingModule | undefined
+  let db: DataSource
   let runner: QueryRunner
 
   beforeAll(async () => {
-    await db.initialize()
+    if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
+    readTestDatabaseConnection(process.env)
+    // 直接使用应用的数据源。测试自行列出实体会掩盖 Nest 启动时漏注册实体的问题。
+    const { AppModule } = await import('@/app.module.js')
+    moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    db = moduleRef.get(DataSource)
+    expect(db.hasMetadata(DepartmentEntity)).toBe(true)
+    expect(db.hasMetadata(EmployeeEntity)).toBe(true)
   })
 
   beforeEach(async () => {
@@ -36,7 +40,7 @@ describe('员工与部门（PostgreSQL）', () => {
   })
 
   afterAll(async () => {
-    if (db.isInitialized) await db.destroy()
+    await moduleRef?.close()
   })
 
   async function createDepartment() {
