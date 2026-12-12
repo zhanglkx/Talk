@@ -127,36 +127,54 @@ describe('员工与部门（PostgreSQL）', () => {
       }
     })
 
-    it('重跑时补齐缺失员工，保留已改的密码、部门和停用状态', async () => {
+    it('重跑时补齐缺失员工，保留已改的姓名、密码、部门和停用状态', async () => {
       const existing = {
         ...employee(demoDepartments.administration.id),
         id: first.id,
         uid: first.uid,
+        userName: '改名后的员工',
         enabled: false,
       }
       await repository.insert(existing)
       await seed(repository, randomBytes(24).toString('base64url'))
       const saved = await repository.findOneOrFail({
         where: { id: first.id },
-        select: { id: true, passwordHash: true, enabled: true, departmentId: true },
+        select: { id: true, userName: true, passwordHash: true, enabled: true, departmentId: true },
       })
+      expect(saved.userName).toBe(existing.userName)
       expect(saved.enabled).toBe(false)
       expect(saved.departmentId).toBe(existing.departmentId)
       expect(saved.passwordHash === existing.passwordHash).toBe(true)
       expect(await repository.existsBy({ id: second.id, uid: second.uid })).toBe(true)
     })
 
-    it.each(['id', 'uid'] as const)('仅 %s 相同时报告冲突，本批写入回滚', async (key) => {
-      const existing = { ...employee(demoDepartments.administration.id), [key]: second[key] }
-      await repository.insert(existing)
+    async function expectIdentityConflict() {
+      const readIdentities = () =>
+        repository.find({ select: { id: true, uid: true }, order: { id: 'ASC' } })
+      const before = await readIdentities()
       // 缺少密码哈希也会使插入失败，只有身份冲突才符合本用例的预期。
       await expect(
         runner.manager.transaction((manager) =>
           seed(manager.getRepository(EmployeeEntity), randomBytes(24).toString('base64url')),
         ),
       ).rejects.toThrow(/冲突|conflict|duplicate key/i)
-      expect(await repository.count()).toBe(1)
-      expect(await repository.existsBy({ id: existing.id, uid: existing.uid })).toBe(true)
+      expect(await readIdentities()).toEqual(before)
+    }
+
+    it.each(['id', 'uid'] as const)('仅 %s 相同时报告冲突，本批写入回滚', async (key) => {
+      await repository.insert({
+        ...employee(demoDepartments.administration.id),
+        [key]: second[key],
+      })
+      await expectIdentityConflict()
+    })
+
+    it('两个 ID 和两个登录账号都存在，但互换了账号时仍报告冲突', async () => {
+      await repository.insert([
+        { ...employee(first.departmentId), id: first.id, uid: second.uid },
+        { ...employee(second.departmentId), id: second.id, uid: first.uid },
+      ])
+      await expectIdentityConflict()
     })
   })
 
