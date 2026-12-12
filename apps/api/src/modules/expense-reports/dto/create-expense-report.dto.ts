@@ -23,6 +23,7 @@ export const expenseReportItemFields = {
     .meta({ maxLength: 100, description: '最多 100 个 Unicode 码点，允许空字符串' }),
 }
 
+// 新建请求只接收员工可填写的字段。严格校验还会拒绝客户端传来的明细 ID、申请人和总额。
 const expenseReportItemSchema = requestBody(expenseReportItemFields)
 
 export const createExpenseReportSchema = requestBody({
@@ -33,4 +34,5 @@ export const createExpenseReportSchema = requestBody({
     .max(20, { error: '最多填写 20 条明细' }),
 })
 
+// DTO 是通过校验后交给 Service 的数据。由 schema 推导类型，省略的说明此时已补为空字符串。
 export type CreateExpenseReportDto = z.infer<typeof createExpenseReportSchema>
