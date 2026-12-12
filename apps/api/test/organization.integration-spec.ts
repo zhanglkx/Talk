@@ -1,13 +1,15 @@
-import { randomUUIDv7 } from 'node:crypto'
+import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { Test, type TestingModule } from '@nestjs/testing'
-import { DataSource, type QueryRunner } from 'typeorm'
+import { DataSource, type QueryRunner, type Repository } from 'typeorm'
+import { verifyPassword } from '@/common/security/password-hash.js'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateExpenseTypes1793351626145 } from '@/database/migrations/1793351626145-CreateExpenseTypes.js'
 import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
-import { demoDepartments } from '@/database/seed-data.js'
+import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
+import { seedEmployees } from '@/database/seed-employees.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
@@ -43,6 +45,13 @@ describe('员工与部门（PostgreSQL）', () => {
   afterAll(async () => {
     await moduleRef?.close()
   })
+
+  async function useIsolatedSchema() {
+    const schema = `w03_${randomUUIDv7().replaceAll('-', '')}`
+    await runner.query(`CREATE SCHEMA "${schema}"`)
+    await runner.query(`SET LOCAL search_path TO "${schema}"`)
+    expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
+  }
 
   async function createDepartment() {
     const id = randomUUIDv7()
@@ -91,6 +100,63 @@ describe('员工与部门（PostgreSQL）', () => {
       expect(saved.map(({ name }) => name)).toEqual(
         expect.arrayContaining(['市场部', '财务部', '行政部']),
       )
+    })
+  })
+
+  describe('初始化演示员工', () => {
+    let repository: Repository<EmployeeEntity>
+    const [first, second] = Object.values(demoEmployees)
+    const seed: (repo: Repository<EmployeeEntity>, password: string) => Promise<void> =
+      seedEmployees
+
+    beforeEach(async () => {
+      await useIsolatedSchema()
+      await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await seedDepartments(runner.manager.getRepository(DepartmentEntity))
+      repository = runner.manager.getRepository(EmployeeEntity)
+    })
+
+    it('每位新员工分别生成哈希，都能用本次输入的密码验证', async () => {
+      const password = randomBytes(24).toString('base64url')
+      await seed(repository, password)
+      const saved = await repository.find({ select: { id: true, passwordHash: true } })
+      expect(saved).toHaveLength(Object.keys(demoEmployees).length)
+      expect(new Set(saved.map(({ passwordHash }) => passwordHash)).size).toBe(saved.length)
+      for (const row of saved) {
+        expect(await verifyPassword(row.passwordHash, password)).toBe(true)
+      }
+    })
+
+    it('重跑时补齐缺失员工，保留已改的密码、部门和停用状态', async () => {
+      const existing = {
+        ...employee(demoDepartments.administration.id),
+        id: first.id,
+        uid: first.uid,
+        enabled: false,
+      }
+      await repository.insert(existing)
+      await seed(repository, randomBytes(24).toString('base64url'))
+      const saved = await repository.findOneOrFail({
+        where: { id: first.id },
+        select: { id: true, passwordHash: true, enabled: true, departmentId: true },
+      })
+      expect(saved.enabled).toBe(false)
+      expect(saved.departmentId).toBe(existing.departmentId)
+      expect(saved.passwordHash === existing.passwordHash).toBe(true)
+      expect(await repository.existsBy({ id: second.id, uid: second.uid })).toBe(true)
+    })
+
+    it.each(['id', 'uid'] as const)('仅 %s 相同时报告冲突，本批写入回滚', async (key) => {
+      const existing = { ...employee(demoDepartments.administration.id), [key]: second[key] }
+      await repository.insert(existing)
+      // 缺少密码哈希也会使插入失败，只有身份冲突才符合本用例的预期。
+      await expect(
+        runner.manager.transaction((manager) =>
+          seed(manager.getRepository(EmployeeEntity), randomBytes(24).toString('base64url')),
+        ),
+      ).rejects.toThrow(/冲突|conflict|duplicate key/i)
+      expect(await repository.count()).toBe(1)
+      expect(await repository.existsBy({ id: existing.id, uid: existing.uid })).toBe(true)
     })
   })
 
@@ -169,10 +235,7 @@ describe('员工与部门（PostgreSQL）', () => {
 
   it('从 W02 升级、回滚和再次升级均保留旧草稿的申请人及明细', async () => {
     // 仅在事务内的独立 schema 重放迁移，防止 down() 操作测试库已有的表。
-    const schema = `w03_${randomUUIDv7().replaceAll('-', '')}`
-    await runner.query(`CREATE SCHEMA "${schema}"`)
-    await runner.query(`SET LOCAL search_path TO "${schema}"`)
-    expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
+    await useIsolatedSchema()
     await new CreateExpenseTypes1793351626145().up(runner)
     await new NameExpenseTypesPrimaryKey1793353278841().up(runner)
     await new CreateExpenseReports1795613331721().up(runner)
