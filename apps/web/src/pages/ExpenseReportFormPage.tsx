@@ -11,8 +11,8 @@ export default function ExpenseReportFormPage() {
         {id ? '编辑草稿' : '新建草稿'}
       </Typography.Title>
       {id ? (
-        <ExpenseReportLoader id={id}>
-          {(report) => <ExpenseReportForm key={report.id} report={report} />}
+        <ExpenseReportLoader key={id} id={id} editing>
+          {(report) => <ExpenseReportForm report={report} />}
         </ExpenseReportLoader>
       ) : (
         <ExpenseReportForm key="new" />

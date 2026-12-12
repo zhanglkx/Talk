@@ -34,6 +34,7 @@ export function expenseDateRange(now = new Date()) {
     shanghaiCalendar.formatToParts(now).map(({ type, value }) => [type, value]),
   )
   const max = `${parts.year}-${parts.month}-${parts.day}`
+  // 先按上海时区确定“今天”，再用 UTC 做日历减法，避免浏览器本地时区影响日期边界。
   const earliest = new Date(max + 'T00:00:00Z')
   earliest.setUTCDate(earliest.getUTCDate() - 90)
   return { min: earliest.toISOString().slice(0, 10), max }
@@ -54,6 +55,7 @@ export function initialDraftValues(report?: ExpenseReportDetail): DraftFormValue
 }
 
 export function typeChoices(types: ItemType[], original?: ItemType) {
+  // 只有原来的那条明细能保留已停用的类型。新增行不能借用另一条明细的选择。
   const choices = types.filter((type) => type.enabled || type.id === original?.id)
   if (original && !choices.some((type) => type.id === original.id)) choices.push(original)
   return choices.map((type) => ({
@@ -112,6 +114,7 @@ export function prepareDraft(
     if (Array.from(description).length > 100)
       issues.push({ name: ['items', index, 'description'], errors: ['说明最多 100 字'] })
     if (amountCents !== undefined) {
+      // 编辑接口按完整明细集合保存。旧行跟随自己的 ID，移除或重排其他行后仍能匹配原记录。
       items.push({
         ...(original && { id: original.id }),
         expenseTypeId,
