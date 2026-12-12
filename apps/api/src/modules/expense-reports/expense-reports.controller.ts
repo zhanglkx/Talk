@@ -27,6 +27,7 @@ import {
 } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
 
 @Controller('expense-reports')
+// 守卫覆盖所有草稿路由。每个接口再把守卫确定的身份交给 Service，限定能读写的单据范围。
 @UseGuards(ApplicantGuard)
 @ExpenseReportDocs.common()
 export class ExpenseReportsController {
@@ -48,13 +49,12 @@ export class ExpenseReportsController {
   }
 
   @Post(':id/update')
+  // Nest 的 POST 默认返回 201。这里更新已有草稿，按接口约定返回 200。
   @HttpCode(HttpStatus.OK)
   @ExpenseReportDocs.update()
   update(
     @ApplicantId() applicantId: string,
-    // 前端发来的 JSON
     @Body({ schema: updateExpenseReportSchema }) dto: UpdateExpenseReportDto,
-    // 请求 URL 里取出 :id
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.expenseReportsService.update(applicantId, id, dto)

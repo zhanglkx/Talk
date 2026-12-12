@@ -40,7 +40,8 @@ export class ExpenseReportEntity {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date
-  // 其他表有多个明细，会关联到这个表，也就是这个字段是数组
+
+  // items 由关联查询填充。数据库只在明细表存 report_id，单据表无需再存一份明细 ID 列表。
   @OneToMany(() => ExpenseReportItemEntity, (item) => item.report)
   items: Relation<ExpenseReportItemEntity[]>
 }
