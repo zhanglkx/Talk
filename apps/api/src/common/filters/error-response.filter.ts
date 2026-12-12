@@ -7,6 +7,7 @@ import {
   type ArgumentsHost,
 } from '@nestjs/common'
 import { BaseExceptionFilter } from '@nestjs/core'
+import { getSqlState } from '@/common/database/sql-state.js'
 import { isFieldError, type FieldError } from '@/common/field-error.js'
 import type { ResponseWithRequestId } from '@/common/request-context.js'
 
@@ -84,7 +85,7 @@ export class ErrorResponseFilter extends BaseExceptionFilter<unknown> {
         fieldErrors: getFieldErrors(exception),
       })
     }
-    // Express 中间件按 http-errors 约定抛出的错误，例如请求体超过大小限制时的 413。
+    // 兼容未被 Nest 转换为 HttpException 的中间件错误。
     // 标记为不可公开（expose 为 false）的提示，getHttpErrorMessage 会换成标准状态描述
     if (this.isHttpError(exception) && exception.statusCode !== HttpStatus.INTERNAL_SERVER_ERROR) {
       return errorResponse(exception.statusCode, {
@@ -94,10 +95,11 @@ export class ErrorResponseFilter extends BaseExceptionFilter<unknown> {
       })
     }
 
-    // 其余都是 500：未知异常可能带着 SQL、堆栈等内部细节，只写进日志，响应里只给通用提示。
-    // HttpException 属于 IntrinsicException，是代码主动抛出的，和 Nest 默认行为一样不记日志
+    // 用请求 ID 将 500 响应与日志对应起来。异常消息、堆栈和附加属性都可能含有用户输入。
+    // Nest 主动抛出的异常沿用框架默认行为，不重复记日志。
     if (!(exception instanceof IntrinsicException)) {
-      this.logger.error(exception)
+      const sqlState = getSqlState(exception)
+      this.logger.error(sqlState ? { requestId, sqlState } : { requestId, error: 'internal' })
     }
     return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, {
       code: HttpStatus.INTERNAL_SERVER_ERROR,

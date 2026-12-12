@@ -1,21 +1,15 @@
 import { QueryFailedError } from 'typeorm'
+import { getSqlState } from '@/common/database/sql-state.js'
 
 // PostgreSQL 唯一约束冲突的错误码，见 https://www.postgresql.org/docs/18/errcodes-appendix.html
 const UNIQUE_VIOLATION = '23505'
 
-// 判断数据库错误是否撞上了指定名称的唯一约束。
-// 只认约束名：同一张表以后可能有多个唯一约束，各自对应不同的业务错误
+// 同一张表可能有多个唯一约束，只有指定列对应的约束冲突才能翻译成业务提示。
 export function isUniqueViolation(error: unknown, constraint: string): boolean {
-  if (!(error instanceof QueryFailedError)) {
-    return false
-  }
-  const driverError: unknown = error.driverError
   return (
-    typeof driverError === 'object' &&
-    driverError !== null &&
-    'code' in driverError &&
-    driverError.code === UNIQUE_VIOLATION &&
-    'constraint' in driverError &&
-    driverError.constraint === constraint
+    error instanceof QueryFailedError &&
+    getSqlState(error) === UNIQUE_VIOLATION &&
+    'constraint' in error.driverError &&
+    error.driverError.constraint === constraint
   )
 }

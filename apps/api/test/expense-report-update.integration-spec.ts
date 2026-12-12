@@ -326,7 +326,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     const trigger = `test_s6_${marker}`
     const newReason = `回滚-${marker}`
     const failingDescription = `故障-${marker}`
-    const failureMessage = 'S6 rollback probe saw the report, kept and removed rows'
+    const sqlState = 'P1002'
     const draft = await createDraft('编辑-回滚前', [
       { expenseTypeId: traffic.id, amountCents: 10, description: '保留' },
       { expenseTypeId: lodging.id, amountCents: 20, description: '移除' },
@@ -347,7 +347,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
           ) AND NOT EXISTS (
             SELECT 1 FROM expense_report_items WHERE id = '${removed.id}'
           ) THEN
-            RAISE EXCEPTION '${failureMessage}';
+            RAISE EXCEPTION '单据和旧明细已更新' USING ERRCODE = '${sqlState}';
           END IF;
           RAISE EXCEPTION 'S6 rollback probe did not see the prior writes';
         END;
@@ -381,11 +381,9 @@ describe('编辑草稿事务（PostgreSQL）', () => {
         message: 'Internal server error',
         requestId: response.get('X-Request-Id'),
       })
-      expect(loggedError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          driverError: expect.objectContaining({ message: failureMessage }),
-        }),
-      )
+      expect(loggedError.mock.calls).toStrictEqual([
+        [{ requestId: response.get('X-Request-Id'), sqlState }],
+      ])
       expect(await snapshot(draft.id)).toStrictEqual(before)
       expect(
         await db.manager.countBy(ExpenseReportItemEntity, { description: failingDescription }),

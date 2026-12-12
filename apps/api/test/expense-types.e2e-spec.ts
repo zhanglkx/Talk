@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   InternalServerErrorException,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
   type INestApplication,
@@ -261,7 +262,19 @@ describe('ExpenseTypesController (e2e)', () => {
     expect(response.body).toStrictEqual({ code, message: exception.message, requestId })
   })
 
-  // 这两类错误由 Express 的请求体解析器在进入 Controller 之前抛出，不是 Nest 的 HttpException
+  it('意外异常只记录请求 ID 和分类，不记录异常消息或附加的请求数据', async () => {
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
+    const error = Object.assign(new Error('内部诊断信息'), { body: { reason: '测试事由' } })
+    vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(error)
+
+    const response = await request(app.getHttpServer()).get('/api/v1/expense-types').expect(500)
+
+    expect(log.mock.calls).toStrictEqual([
+      [{ requestId: response.get('X-Request-Id'), error: 'internal' }],
+    ])
+  })
+
+  // 请求体解析发生在 Controller 之前，仍需保留中间件设置的请求 ID。
   it.each([
     { scenario: '请求体不是合法 JSON', body: '{"name":', status: 400 },
     {
