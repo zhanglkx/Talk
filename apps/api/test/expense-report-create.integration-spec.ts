@@ -131,7 +131,8 @@ describe('新建草稿事务（PostgreSQL）', () => {
     const trigger = `test_s5b_${marker}`
     const reason = `回滚-${marker}`
     const descriptions = [`首条-${marker}`, `故障-${marker}`]
-    const failureMessage = 'S5b rollback probe saw the report and first item'
+    // 只有看到前序写入的分支才使用这个测试专用错误码，其余异常不会误判为回滚成功。
+    const sqlState = 'P1001'
 
     // AFTER 触发器只匹配本用例的第二条明细，也能看到同一批插入的第一条。
     await db.transaction(async (manager) => {
@@ -145,7 +146,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
             SELECT 1 FROM expense_report_items
             WHERE report_id = NEW.report_id AND position = 1 AND description = '${descriptions[0]}'
           ) THEN
-            RAISE EXCEPTION '${failureMessage}';
+            RAISE EXCEPTION '已写入单据与第一条明细' USING ERRCODE = '${sqlState}';
           END IF;
           RAISE EXCEPTION 'S5b rollback probe did not see the prior writes';
         END;
@@ -178,11 +179,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
         message: 'Internal server error',
         requestId,
       })
-      expect(loggedError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          driverError: expect.objectContaining({ message: failureMessage }),
-        }),
-      )
+      expect(loggedError.mock.calls).toStrictEqual([[{ requestId, sqlState }]])
       expect(await db.manager.countBy(ExpenseReportEntity, { applicantId, reason })).toBe(0)
       expect(
         await db.manager.countBy(ExpenseReportItemEntity, { description: In(descriptions) }),
