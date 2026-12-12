@@ -16,7 +16,7 @@ type ApplicantRequest = Request & { applicantId?: string }
 export const APPLICANT_ID_RESOLVER = Symbol('APPLICANT_ID_RESOLVER')
 
 // 登录接入前，开发和测试共用同一位虚构申请人。其他环境缺少身份时由守卫拒绝请求。
-const FIXED_APPLICANT_ID = '019aaf98-f000-7000-8000-000000000001'
+export const FIXED_APPLICANT_ID = '019aaf98-f000-7000-8000-000000000001'
 
 export const applicantIdProvider: ValueProvider<ApplicantIdResolver> = {
   provide: APPLICANT_ID_RESOLVER,
