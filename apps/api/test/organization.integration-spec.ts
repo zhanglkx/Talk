@@ -5,6 +5,7 @@ import { CreateExpenseTypes1793351626145 } from '@/database/migrations/179335162
 import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { seedDepartments } from '@/database/seed-departments.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
@@ -53,6 +54,40 @@ describe('员工与部门（PostgreSQL）', () => {
       departmentId,
     }
   }
+
+  describe('初始化演示部门', () => {
+    beforeEach(async () => {
+      // 只在本次事务内用临时表遮蔽同名表，复用实际迁移的列和主键约束。
+      await runner.query(
+        'CREATE TEMP TABLE departments (LIKE public.departments INCLUDING ALL) ON COMMIT DROP',
+      )
+    })
+
+    it('空表一次写入四个部门，重复运行后 ID 和名称均不变', async () => {
+      const repository = runner.manager.getRepository(DepartmentEntity)
+      await seedDepartments(repository)
+      const first = await repository.find({ order: { id: 'ASC' } })
+      expect(first.map(({ name }) => name)).toEqual(['研发部', '市场部', '财务部', '行政部'])
+
+      await seedDepartments(repository)
+      expect(await repository.find({ order: { id: 'ASC' } })).toEqual(first)
+    })
+
+    it('只补齐缺少的部门，保留已改名的研发部和其他部门', async () => {
+      const repository = runner.manager.getRepository(DepartmentEntity)
+      const renamed = { id: '019aaf98-f000-7000-8000-000000000101', name: '研发中心' }
+      const other = { id: randomUUIDv7(), name: '测试部' }
+      await repository.insert([renamed, other])
+
+      await seedDepartments(repository)
+      const saved = await repository.find()
+      expect(saved).toHaveLength(5)
+      expect(saved).toEqual(expect.arrayContaining([renamed, other]))
+      expect(saved.map(({ name }) => name)).toEqual(
+        expect.arrayContaining(['市场部', '财务部', '行政部']),
+      )
+    })
+  })
 
   it('默认启用，能读取所属部门，普通查询不返回密码哈希', async () => {
     const row = employee(await createDepartment())
