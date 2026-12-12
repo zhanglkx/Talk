@@ -7,6 +7,7 @@ import {
 
 export const updateExpenseReportItemSchema = requestBody({
   ...expenseReportItemFields,
+  // 同一份表单里，新行没有 ID，保留的旧行带原 ID。它是否属于当前草稿要查库后才能确定。
   id: z.uuid({ error: '明细 ID 需为 UUID' }).optional(),
 })
 

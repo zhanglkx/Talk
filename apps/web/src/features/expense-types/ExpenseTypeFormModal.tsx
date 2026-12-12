@@ -3,7 +3,7 @@ import { ApiError } from '@/api/index.ts'
 import type { ExpenseType } from '@/api/index.ts'
 import { useSaveExpenseType } from '@/features/expense-types/hooks.ts'
 
-// 和数据库的 varchar(20)、varchar(100) 一致。本周后端不校验长度，超长会直接返回 500，前端是唯一的防线
+// 与 API 的名称和说明长度一致。前端就地提示，服务端还会独立校验每次提交。
 const NAME_MAX_LENGTH = 20
 const DESCRIPTION_MAX_LENGTH = 100
 
@@ -43,7 +43,7 @@ export default function ExpenseTypeFormModal({ open, record, onClose }: ExpenseT
           onClose()
         },
         onError: (error) => {
-          // 按状态码判断，不匹配提示文字：W2 换成统一错误格式后，文字会变
+          // 重名时保留已填写的说明，将错误定位到名称输入框。
           if (error instanceof ApiError && error.status === 409) {
             form.setFields([{ name: 'name', errors: ['名称已存在'] }])
             return

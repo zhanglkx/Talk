@@ -8,6 +8,7 @@ import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.j
   imports: [TypeOrmModule.forFeature([ExpenseTypeEntity])],
   controllers: [ExpenseTypesController],
   providers: [ExpenseTypesService],
+  // 草稿模块只需通过 Service 检查可用类型。Repository 留在本模块，避免两处各写一套查询规则。
   exports: [ExpenseTypesService],
 })
 export class ExpenseTypesModule {}

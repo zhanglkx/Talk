@@ -19,12 +19,10 @@ export function isValidExpenseDate(incurredOn: string, now: Date): boolean {
   const today = Temporal.Instant.fromEpochMilliseconds(now.getTime())
     .toZonedDateTimeISO('Asia/Shanghai')
     .toPlainDate()
-  // 从今天按日历往前数 90 天
   const earliestDate = today.subtract({ days: 90 })
 
-  // 当天和刚好前 90 天都符合报销规则。
+  // compare 返回 0 表示同一天，两个边界都包含在可报销范围内。
   return (
-    //>= 0 表示「不早于最早日期」，`<= 0` 表示「不晚于今天」
     Temporal.PlainDate.compare(expenseDate, earliestDate) >= 0 &&
     Temporal.PlainDate.compare(expenseDate, today) <= 0
   )

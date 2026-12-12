@@ -16,6 +16,7 @@ import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module
     ExpenseTypesModule,
   ],
   controllers: [ExpenseReportsController],
+  // Nest 按构造函数参数注入依赖。申请人解析函数通过独立的标识注册，测试可单独替换它。
   providers: [applicantIdProvider, ApplicantGuard, ExpenseReportsService],
 })
 export class ExpenseReportsModule {}
