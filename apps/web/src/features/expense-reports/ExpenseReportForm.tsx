@@ -14,11 +14,9 @@ import {
 } from '@/features/expense-reports/form-values.ts'
 import { useSaveExpenseReport } from '@/features/expense-reports/hooks.ts'
 
-export default function ExpenseReportForm({ report }: { report?: ExpenseReportDetail }) {
+export default function ExpenseReportForm({ report: original }: { report?: ExpenseReportDetail }) {
   const [form] = Form.useForm<DraftFormValues>()
-  // 后台刷新详情时，继续编辑打开页面时的那张表单，保留原行 ID 和未保存的输入。
-  const [original] = useState(report)
-  const [initialValues] = useState(() => initialDraftValues(report))
+  const [initialValues] = useState(() => initialDraftValues(original))
   const types = useExpenseTypes()
   const save = useSaveExpenseReport(original?.id)
   const submitting = useRef(false)

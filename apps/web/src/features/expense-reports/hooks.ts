@@ -1,6 +1,13 @@
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import {
   expenseReportsApi,
+  type ExpenseReportDetail,
   type ExpenseReportListQuery,
   type UpdateExpenseReportInput,
 } from '@/api/index.ts'
@@ -22,6 +29,15 @@ export function useExpenseReport(id: string | undefined) {
     queryKey: reportKeys.detail(id),
     queryFn: id ? ({ signal }) => expenseReportsApi.detail(id, { signal }) : skipToken,
   })
+}
+
+// 详情缓存可能还没有刚保存的新增行。编辑时一旦漏掉这些行，整单保存会把它们删除。
+// 本次挂载后的请求失败也会让 isFetchedAfterMount 变为 true，此时 data 仍可能是旧缓存。
+export function editSnapshot(
+  original: ExpenseReportDetail | undefined,
+  query: UseQueryResult<ExpenseReportDetail>,
+) {
+  return original ?? (query.isFetchedAfterMount && query.isSuccess ? query.data : undefined)
 }
 
 export function useSaveExpenseReport(id?: string) {
