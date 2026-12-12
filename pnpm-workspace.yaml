@@ -7,3 +7,5 @@ saveExact: true
 # Swagger 的间接依赖用安装脚本上报安装统计，生成文档无需运行它。
 allowBuilds:
   '@scarf/scarf': false
+  # 项目使用 argon2 自带的预编译模块，无需在安装时运行本地编译脚本。
+  argon2: false
