@@ -1,8 +1,9 @@
 import argon2 from 'argon2'
-const hashPassword = async (password: string) => {
+
+export const hashPassword = async (password: string) => {
   return await argon2.hash(password)
 }
 
-const constverifyPassword = async (password: string, hash: string) => {
+export const verifyPassword = async (hash: string, password: string) => {
   return await argon2.verify(hash, password)
 }
