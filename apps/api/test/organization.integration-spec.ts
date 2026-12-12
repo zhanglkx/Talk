@@ -127,6 +127,21 @@ describe('员工与部门（PostgreSQL）', () => {
       }
     })
 
+    it('所有员工的 ID 和登录账号都匹配时，改名或停用不会引发冲突', async () => {
+      const existing = Object.values(demoEmployees).map(({ id, uid, departmentId }) => ({
+        ...employee(departmentId),
+        id,
+        uid,
+        enabled: false,
+      }))
+      await repository.insert(existing)
+      const before = await repository.find({ order: { id: 'ASC' } })
+
+      await seed(repository, randomBytes(24).toString('base64url'))
+
+      expect(await repository.find({ order: { id: 'ASC' } })).toEqual(before)
+    })
+
     it('重跑时补齐缺失员工，保留已改的姓名、密码、部门和停用状态', async () => {
       const existing = {
         ...employee(demoDepartments.administration.id),
@@ -152,12 +167,12 @@ describe('员工与部门（PostgreSQL）', () => {
       const readIdentities = () =>
         repository.find({ select: { id: true, uid: true }, order: { id: 'ASC' } })
       const before = await readIdentities()
-      // 缺少密码哈希也会使插入失败，只有身份冲突才符合本用例的预期。
+      // 必须在写入前识别身份冲突，不能靠数据库的非空或唯一约束报错来通过测试。
       await expect(
         runner.manager.transaction((manager) =>
           seed(manager.getRepository(EmployeeEntity), randomBytes(24).toString('base64url')),
         ),
-      ).rejects.toThrow(/冲突|conflict|duplicate key/i)
+      ).rejects.toThrow(/演示员工身份冲突/)
       expect(await readIdentities()).toEqual(before)
     }
 

@@ -1,4 +1,4 @@
-import type { Repository } from 'typeorm'
+import { In, type Repository } from 'typeorm'
 import { demoEmployees } from '@/database/seed-data.js'
 import type { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
@@ -6,7 +6,19 @@ import type { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 export async function seedEmployees(repository: Repository<EmployeeEntity>) {
   const employees = Object.values(demoEmployees)
 
-  // orIgnore() 生成 ON CONFLICT DO NOTHING。批量插入时，已有的 ID 会被跳过，
-  // 其余部门仍会写入，用户改过的名称也会保留。
-  await repository.createQueryBuilder().insert().values(employees).execute()
+  const ids = employees.map((item) => item.id)
+  const uids = employees.map((item) => item.uid)
+  const existingEmployees = await repository.findBy([{ id: In(ids) }, { uid: In(uids) }])
+
+  // 写入前先核对整批员工，避免把只匹配 ID 或登录账号的冲突当成正常重跑。
+  const newEmployees = employees.filter(({ id, uid }, index) => {
+    const existing = existingEmployees.find((row) => row.id === id || row.uid === uid)
+    if (!existing) return true
+    if (existing.id === id && existing.uid === uid) return false
+
+    throw new Error(`第 ${index + 1} 位演示员工身份冲突，ID 与登录账号不匹配`)
+  })
+
+  if (newEmployees.length === 0) return
+  await repository.createQueryBuilder().insert().values(newEmployees).execute()
 }
