@@ -7,7 +7,7 @@ import { ExpenseTypesService } from '@/modules/expense-types/expense-types.servi
 
 // 并发写入要分别提交才能互相看见，不能像金额用例那样包在一个事务里回滚。
 // 每条用例用带随机标记的名称，结束后按名称删除，不碰库里的其他数据。
-describe('报销类型名称唯一（PostgreSQL）', () => {
+describe('报销类型写入（PostgreSQL）', () => {
   const db = new DataSource({
     type: 'postgres',
     ...readTestDatabaseConnection(process.env),
@@ -59,6 +59,37 @@ describe('报销类型名称唯一（PostgreSQL）', () => {
 
     await expect(service.create({ name })).rejects.toEqual(nameTaken)
     expect(await countByName(name)).toBe(1)
+  })
+
+  it('读取后另一请求已停用并改了说明，改名不能把这两列覆盖回去', async () => {
+    const repository = db.getRepository(ExpenseTypeEntity)
+    const { id } = await service.create({ name: testName('原名') })
+    const name = testName('改名')
+    // 固定两个请求的交错顺序，避免靠延时猜测谁先提交。
+    vi.spyOn(repository, 'existsBy').mockImplementationOnce(async () => {
+      await repository.update({ id }, { enabled: false, description: '新说明' })
+      return false
+    })
+
+    const saved = await service.update(id, { name })
+    const expected = { name, enabled: false, description: '新说明' }
+    expect(await repository.findOneByOrFail({ id })).toMatchObject(expected)
+    expect(saved).toMatchObject(expected)
+  })
+
+  it('停用只修改启用状态，保留并发改名，重复停用不刷新修改时间', async () => {
+    const repository = db.getRepository(ExpenseTypeEntity)
+    const { id } = await service.create({ name: testName('停用前') })
+    const name = testName('停用后')
+    const snapshot = await repository.findOneByOrFail({ id })
+    await repository.update({ id }, { name })
+    // 模拟停用请求刚读到旧名称时，改名请求已先提交。
+    vi.spyOn(repository, 'findOneBy').mockResolvedValueOnce(snapshot)
+
+    const saved = await service.disable(id)
+    expect(await repository.findOneByOrFail({ id })).toMatchObject({ name, enabled: false })
+    expect(saved).toMatchObject({ name, enabled: false })
+    expect(await service.disable(id)).toEqual(saved)
   })
 
   it('唯一约束：跳过预查重后新增撞到约束，也返回重名错误', async () => {

@@ -25,7 +25,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   const repository = {
     create: vi.fn((value: Partial<ExpenseTypeEntity>) => value),
     insert: vi.fn(),
-    save: vi.fn((value: ExpenseTypeEntity) => Promise.resolve(value)),
+    update: vi.fn(),
     findOneBy: vi.fn(),
     existsBy: vi.fn(),
   }
@@ -39,6 +39,18 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       createdAt: new Date('2026-12-01T00:00:00Z'),
       updatedAt: new Date('2026-12-01T00:00:00Z'),
     })
+  }
+
+  function mockStoredType(record: ExpenseTypeEntity) {
+    // 两次读取分别返回写入前后的值，避免测试依赖同一个 JS 对象被原地修改。
+    const before = Object.assign(new ExpenseTypeEntity(), record)
+    repository.findOneBy.mockResolvedValueOnce(before).mockResolvedValueOnce(record)
+    repository.update.mockImplementationOnce(
+      (_where: unknown, changes: Partial<ExpenseTypeEntity>) => {
+        Object.assign(record, changes)
+        return Promise.resolve({ affected: 1 })
+      },
+    )
   }
 
   beforeAll(async () => {
@@ -149,7 +161,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       }
       const record = existing()
       record.enabled = action !== 'enable'
-      repository.findOneBy.mockResolvedValueOnce(record)
+      mockStoredType(record)
       const ok = await post(record.id).expect(200)
       expect(ok.body.data).toMatchObject({
         id: record.id,
@@ -266,7 +278,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
 
   it('编辑时只传说明可以保存，且不做名称查重', async () => {
     const expenseType = existing()
-    repository.findOneBy.mockResolvedValueOnce(expenseType)
+    mockStoredType(expenseType)
 
     const response = await request(app.getHttpServer())
       .post(`/api/v1/expense-types/${expenseType.id}/update`)
@@ -274,6 +286,10 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       .expect(200)
 
     expect(response.body.data).toMatchObject({ name: '交通', description: '市内出行' })
+    expect(repository.update).toHaveBeenCalledWith(
+      { id: expenseType.id },
+      { description: '市内出行' },
+    )
     expect(repository.existsBy).not.toHaveBeenCalled()
   })
 
@@ -321,7 +337,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   it('改名时撞到名称唯一约束，返回重名 409', async () => {
     const expenseType = existing()
     repository.findOneBy.mockResolvedValueOnce(expenseType)
-    repository.save.mockRejectedValueOnce(databaseError('23505', 'uq_expense_types_name'))
+    repository.update.mockRejectedValueOnce(databaseError('23505', 'uq_expense_types_name'))
 
     const response = await request(app.getHttpServer())
       .post(`/api/v1/expense-types/${expenseType.id}/update`)
