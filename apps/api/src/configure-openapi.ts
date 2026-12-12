@@ -8,6 +8,7 @@ export function configureOpenApi(app: INestApplication): void {
     .setOpenAPIVersion('3.0.3')
     .build()
 
+  // Web 从这份 JSON 生成 TypeScript 类型。文档描述接口形状，收到真实请求时仍由管道校验。
   SwaggerModule.setup('openapi', app, () => SwaggerModule.createDocument(app, config), {
     useGlobalPrefix: true,
     jsonDocumentUrl: 'openapi.json',

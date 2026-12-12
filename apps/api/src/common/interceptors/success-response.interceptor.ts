@@ -14,6 +14,8 @@ export class SuccessResponseInterceptor implements NestInterceptor {
     const res = context.switchToHttp().getResponse<ResponseWithRequestId>()
     const requestId = res.locals.requestId
 
+    // Nest 会把同步返回值和 Promise 的结果都交给这个流。map 只包装成功结果，
+    // 服务抛出的异常会跳过这里，避免前端同时收到 data 和错误信息。
     return next.handle().pipe(map((data) => ({ data, requestId })))
   }
 }

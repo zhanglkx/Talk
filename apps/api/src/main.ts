@@ -4,6 +4,7 @@ import { configureApp } from '@/configure-app.js'
 import { configureOpenApi } from '@/configure-openapi.js'
 
 async function bootstrap() {
+  // AppModule 决定加载哪些模块和依赖。configureApp 负责这些模块共用的 HTTP 行为。
   const app = await NestFactory.create(AppModule)
   configureApp(app)
   if (process.env.NODE_ENV !== 'production') {
