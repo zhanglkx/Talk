@@ -8,9 +8,6 @@ export class EmployeeEntity {
   id: string
 
   @Column({ type: 'varchar', length: 100 })
-  account: string
-
-  @Column({ type: 'varchar', length: 100 })
   uid: string
 
   @Column({ name: 'password_hash', type: 'text', select: false })
