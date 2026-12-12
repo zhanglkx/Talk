@@ -1,0 +1,157 @@
+import { randomUUIDv7 } from 'node:crypto'
+import { DataSource, type QueryRunner } from 'typeorm'
+import { readTestDatabaseConnection } from '@/config/test-database.js'
+import { CreateExpenseTypes1793351626145 } from '@/database/migrations/1793351626145-CreateExpenseTypes.js'
+import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
+import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
+import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+
+describe('员工与部门（PostgreSQL）', () => {
+  const db = new DataSource({
+    type: 'postgres',
+    ...readTestDatabaseConnection(process.env),
+    entities: [DepartmentEntity, EmployeeEntity],
+    synchronize: false,
+  })
+  let runner: QueryRunner
+
+  beforeAll(async () => {
+    await db.initialize()
+  })
+
+  beforeEach(async () => {
+    runner = db.createQueryRunner()
+    await runner.startTransaction()
+  })
+
+  afterEach(async () => {
+    try {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+    } finally {
+      await runner.release()
+    }
+  })
+
+  afterAll(async () => {
+    if (db.isInitialized) await db.destroy()
+  })
+
+  async function createDepartment() {
+    const id = randomUUIDv7()
+    await runner.manager.insert(DepartmentEntity, { id, name: `测试部-${id}` })
+    return id
+  }
+
+  function employee(departmentId: string) {
+    return {
+      id: randomUUIDv7(),
+      uid: randomUUIDv7(),
+      passwordHash: 'test-hash',
+      userName: '员工甲',
+      departmentId,
+    }
+  }
+
+  it('默认启用，能读取所属部门，普通查询不返回密码哈希', async () => {
+    const row = employee(await createDepartment())
+    await runner.manager.insert(EmployeeEntity, row)
+    const saved = await runner.manager.findOneOrFail(EmployeeEntity, {
+      where: { uid: row.uid },
+      relations: { department: true },
+    })
+    expect(saved).toMatchObject({ id: row.id, enabled: true, department: { id: row.departmentId } })
+    expect(saved.passwordHash).toBeUndefined()
+  })
+
+  it('跨部门也不能复用已停用员工的登录账号', async () => {
+    const row = employee(await createDepartment())
+    await runner.manager.insert(EmployeeEntity, { ...row, enabled: false })
+    const other = employee(await createDepartment())
+    await expect(
+      runner.manager.insert(EmployeeEntity, { ...other, uid: row.uid }),
+    ).rejects.toMatchObject({
+      driverError: { code: '23505', constraint: 'uq_employees_uid' },
+    })
+  })
+
+  it.each(['uid', 'department_id'])('员工的 %s 不能为空', async (column) => {
+    const row = employee(await createDepartment())
+    await runner.manager.insert(EmployeeEntity, row)
+    await expect(
+      runner.query(`UPDATE employees SET "${column}" = NULL WHERE id = $1`, [row.id]),
+    ).rejects.toMatchObject({ driverError: { code: '23502', column } })
+  })
+
+  it('不能给员工分配不存在的部门', async () => {
+    await expect(
+      runner.manager.insert(EmployeeEntity, employee(randomUUIDv7())),
+    ).rejects.toMatchObject({
+      driverError: { code: '23503', constraint: 'fk_employees_department' },
+    })
+  })
+
+  it('仍有员工的部门不能删除', async () => {
+    const departmentId = await createDepartment()
+    await runner.manager.insert(EmployeeEntity, employee(departmentId))
+    await expect(
+      runner.manager.delete(DepartmentEntity, { id: departmentId }),
+    ).rejects.toMatchObject({
+      driverError: { code: '23001', constraint: 'fk_employees_department' },
+    })
+  })
+
+  it('部门主键更新后员工仍关联同一个部门', async () => {
+    const row = employee(await createDepartment())
+    await runner.manager.insert(EmployeeEntity, row)
+    const newId = randomUUIDv7()
+    await runner.manager.update(DepartmentEntity, { id: row.departmentId }, { id: newId })
+    const saved = await runner.manager.findOneByOrFail(EmployeeEntity, { id: row.id })
+    expect(saved.departmentId).toBe(newId)
+  })
+
+  it('从 W02 升级、回滚和再次升级均保留旧草稿的申请人及明细', async () => {
+    // 仅在事务内的独立 schema 重放迁移，防止 down() 操作测试库已有的表。
+    const schema = `w03_${randomUUIDv7().replaceAll('-', '')}`
+    await runner.query(`CREATE SCHEMA "${schema}"`)
+    await runner.query(`SET LOCAL search_path TO "${schema}"`)
+    expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
+    await new CreateExpenseTypes1793351626145().up(runner)
+    await new NameExpenseTypesPrimaryKey1793353278841().up(runner)
+    await new CreateExpenseReports1795613331721().up(runner)
+
+    const applicantId = '019aaf98-f000-7000-8000-000000000001'
+    const reportId = randomUUIDv7()
+    const itemId = randomUUIDv7()
+    const typeId = randomUUIDv7()
+    await runner.query("INSERT INTO expense_types (id, name) VALUES ($1, '交通')", [typeId])
+    await runner.query(
+      "INSERT INTO expense_reports (id, applicant_id, reason, total_cents) VALUES ($1, $2, '出差', 100)",
+      [reportId, applicantId],
+    )
+    await runner.query(
+      `INSERT INTO expense_report_items (id, report_id, expense_type_id, amount_cents, incurred_on, position)
+       VALUES ($1, $2, $3, 100, CURRENT_DATE, 1)`,
+      [itemId, reportId, typeId],
+    )
+
+    const migration = new CreateDepartmentsAndEmployees1797058223246()
+    for (const step of ['up', 'down', 'up'] as const) {
+      await migration[step](runner)
+      const tables = await runner.query(`
+        SELECT to_regclass('employees') IS NOT NULL AS employees,
+               to_regclass('departments') IS NOT NULL AS departments
+      `)
+      expect(tables).toEqual([{ employees: step === 'up', departments: step === 'up' }])
+      const drafts = await runner.query(`
+        SELECT r.id, r.applicant_id, i.id AS item_id, i.amount_cents
+        FROM expense_reports r JOIN expense_report_items i ON i.report_id = r.id
+        WHERE r.status = 'draft'
+      `)
+      expect(drafts).toEqual([
+        { id: reportId, applicant_id: applicantId, item_id: itemId, amount_cents: 100 },
+      ])
+    }
+  })
+})
