@@ -8,12 +8,22 @@ export function codePointLength(value: string): number {
   return [...value].length
 }
 
-// 去首尾空白后，长度落在 [min, max] 闭区间内的文本
-export function trimmedText(min: number, max: number, label: string) {
+// JSON 能表达空字符和孤立的 UTF-16 代理项。前者会让 PostgreSQL 拒绝写入或查询，
+// 后者转成 UTF-8 时会被替换成 U+FFFD。在请求入口拒绝两者，避免报 500 或悄悄改变原文。
+export function databaseText(label: string) {
   return z
     .string({
       error: (issue) => (issue.input === undefined ? `请填写${label}` : `${label}需为文本`),
     })
+    .refine((value) => !value.includes('\u0000') && value.isWellFormed(), {
+      error: `${label}包含不支持的字符`,
+      abort: true,
+    })
+}
+
+// 去首尾空白后，长度落在 [min, max] 闭区间内的文本
+export function trimmedText(min: number, max: number, label: string) {
+  return databaseText(label)
     .trim()
     .refine(
       (value) => {
