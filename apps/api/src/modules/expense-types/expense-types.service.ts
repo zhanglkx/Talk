@@ -57,16 +57,20 @@ export class ExpenseTypesService {
 
   async update(id: string, dto: UpdateExpenseTypeDto): Promise<ExpenseTypeEntity> {
     const expenseType = await this.findByIdOrThrow(id)
-    if (dto.name !== undefined) {
-      // 排除这条记录自己：编辑弹窗会把名称和说明一起提交，只改说明、名称没变时不能报重名
+    const changes: UpdateExpenseTypeDto = {}
+    if (dto.name !== undefined && dto.name !== expenseType.name) {
       await this.assertNameAvailable(dto.name, id)
-      expenseType.name = dto.name
+      changes.name = dto.name
     }
-    if (dto.description !== undefined) {
-      expenseType.description = dto.description
+    if (dto.description !== undefined && dto.description !== expenseType.description) {
+      changes.description = dto.description
     }
-    // save 会先按 id 再查一次库，比较出哪些列变了，只更新这些列，并自动刷新 updated_at；没有变化就不发 UPDATE
-    return rethrowNameTaken(this.expenseTypes.save(expenseType))
+    if (Object.keys(changes).length === 0) return expenseType
+
+    // 读取后另一请求可能已经停用类型。整行 save 会把旧的 enabled 也写回去。
+    // 只更新本次修改的列，再回读数据库里的状态和 updatedAt。
+    await rethrowNameTaken(this.expenseTypes.update({ id }, changes))
+    return this.findByIdOrThrow(id)
   }
 
   disable(id: string): Promise<ExpenseTypeEntity> {
@@ -83,8 +87,9 @@ export class ExpenseTypesService {
     if (expenseType.enabled === enabled) {
       return expenseType
     }
-    expenseType.enabled = enabled
-    return this.expenseTypes.save(expenseType)
+    // 把原状态也放进 UPDATE 条件，并发的相同操作只有一次会刷新修改时间。
+    await this.expenseTypes.update({ id, enabled: !enabled }, { enabled })
+    return this.findByIdOrThrow(id)
   }
 
   private async findByIdOrThrow(id: string): Promise<ExpenseTypeEntity> {
