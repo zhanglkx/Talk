@@ -22,11 +22,12 @@ export class ExpenseReportItemEntity {
   @Column({ name: 'report_id', type: 'uuid' })
   reportId: string
 
-  // 明细只属于一张单，草稿整单删除时由外键一并清理明细。
-  // 这个字段是明细表的外键，指向expense_reports的 items 字段
-  // r 指的是ExpenseReportEntity
-  @ManyToOne(() => ExpenseReportEntity, (r) => r.items, {
+  // reportId 和 report 共用 report_id，外键指向 expense_reports.id。前者可直接读写 ID，
+  // 后者用于关联查询。report.items 指定从单据反查明细时使用的实体属性。
+  // 双向关联用 Relation<T> 标注，避免 ESM 循环导入时装饰器元数据过早读取对方的类。
+  @ManyToOne(() => ExpenseReportEntity, (report) => report.items, {
     nullable: false,
+    // 只有整张单据实际删除时，数据库才会一并删除它的明细。
     onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'report_id', foreignKeyConstraintName: 'fk_expense_report_items_report' })
@@ -37,7 +38,6 @@ export class ExpenseReportItemEntity {
 
   // 历史明细仍要显示类型的当前名称，所以被引用的类型可以停用，但不能删除。
   @ManyToOne(() => ExpenseTypeEntity, { nullable: false, onDelete: 'RESTRICT' })
-  // 告诉 TypeORM，查询 item.expenseType 时，要用明细表的哪一列去匹配
   @JoinColumn({
     name: 'expense_type_id',
     foreignKeyConstraintName: 'fk_expense_report_items_expense_type',

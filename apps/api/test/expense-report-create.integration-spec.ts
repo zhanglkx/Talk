@@ -19,7 +19,8 @@ describe('新建草稿事务（PostgreSQL）', () => {
     { name: '住宿', enabled: true },
     { name: '停用类型', enabled: false },
   ].map(({ name, enabled }) => {
-    const id = randomUUIDv7()
+    // 确保每次都能测到大小写差异，即使随机部分碰巧全是数字。
+    const id = 'a' + randomUUIDv7().slice(1)
     return { id, name: `${name}-${id.slice(-12)}`, enabled }
   })
   const now = new Date()
@@ -107,6 +108,22 @@ describe('新建草稿事务（PostgreSQL）', () => {
         })),
       },
     })
+  })
+
+  it('同一启用类型的 UUID 用大写和小写提交时，两条明细都能保存', async () => {
+    const type = types[0]
+    const response = await postDraft({
+      reason: '新建-类型 ID 大小写',
+      items: [
+        { expenseTypeId: type.id.toUpperCase(), amountCents: 10, incurredOn },
+        { expenseTypeId: type.id, amountCents: 20, incurredOn },
+      ],
+    }).expect(201)
+
+    expect(response.body.data.items).toMatchObject([
+      { expenseType: type, amountCents: 10 },
+      { expenseType: type, amountCents: 20 },
+    ])
   })
 
   it('写入第二条明细时触发数据库故障，整张单据及明细一起回滚', async () => {
