@@ -6,6 +6,7 @@ import { CreateExpenseTypes1793351626145 } from '@/database/migrations/179335162
 import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { demoDepartments } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
@@ -79,7 +80,7 @@ describe('员工与部门（PostgreSQL）', () => {
 
     it('只补齐缺少的部门，保留已改名的研发部和其他部门', async () => {
       const repository = runner.manager.getRepository(DepartmentEntity)
-      const renamed = { id: '019aaf98-f000-7000-8000-000000000101', name: '研发中心' }
+      const renamed = { id: demoDepartments.engineering.id, name: '研发中心' }
       const other = { id: randomUUIDv7(), name: '测试部' }
       await repository.insert([renamed, other])
 
@@ -91,6 +92,22 @@ describe('员工与部门（PostgreSQL）', () => {
         expect.arrayContaining(['市场部', '财务部', '行政部']),
       )
     })
+  })
+
+  it('员工可用共享的部门 ID 关联已改名的演示部门', async () => {
+    const departments = runner.manager.getRepository(DepartmentEntity)
+    await seedDepartments(departments)
+    const departmentId = demoDepartments.finance.id
+    await departments.update(departmentId, { name: '财务中心' })
+    await seedDepartments(departments)
+
+    const row = employee(departmentId)
+    await runner.manager.insert(EmployeeEntity, row)
+    const saved = await runner.manager.findOneOrFail(EmployeeEntity, {
+      where: { id: row.id },
+      relations: { department: true },
+    })
+    expect(saved.department).toMatchObject({ id: departmentId, name: '财务中心' })
   })
 
   it('默认启用，能读取所属部门，普通查询不返回密码哈希', async () => {
