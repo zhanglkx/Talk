@@ -220,6 +220,19 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     expect(listDrafts).not.toHaveBeenCalled()
   })
 
+  it('列表拒绝含空字符的关键词，避免把无法查询的文本传给数据库', async () => {
+    const response = await request(app.getHttpServer())
+      .get(path)
+      .query({ keyword: '差旅\u0000费' })
+      .expect(400)
+
+    expect(response.body).toMatchObject({
+      code: 400,
+      fieldErrors: [{ path: ['keyword'], message: '关键字包含不支持的字符' }],
+    })
+    expect(listDrafts).not.toHaveBeenCalled()
+  })
+
   it('接受事由、明细条数和金额的下限，交付已整理的 DTO', async () => {
     const response = await request(app.getHttpServer())
       .post(path)
@@ -245,8 +258,23 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     expect(createDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String), body)
   })
 
+  it('去掉事由首尾空格，保留明细说明的空格和完整 emoji', async () => {
+    const items = [{ ...item, description: '  🚕  ' }]
+    await request(app.getHttpServer()).post(path).send({ reason: '  交通  ', items }).expect(201)
+
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      reason: '交通',
+      items,
+    })
+  })
+
   it.each([
     { scenario: '事由为空白', body: { ...validBody, reason: '   ' }, field: ['reason'] },
+    {
+      scenario: '事由含孤立的高代理项',
+      body: { ...validBody, reason: '交\ud800通' },
+      field: ['reason'],
+    },
     {
       scenario: '事由超过 50 字',
       body: { ...validBody, reason: '交'.repeat(51) },
@@ -284,6 +312,16 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     { scenario: '金额是字符串', changes: { amountCents: '10' }, field: 'amountCents' },
     { scenario: '日期格式不对', changes: { incurredOn: '2026-12-1' }, field: 'incurredOn' },
     { scenario: '类型 ID 格式不对', changes: { expenseTypeId: '交通' }, field: 'expenseTypeId' },
+    {
+      scenario: '说明含空字符',
+      changes: { description: '打\u0000车' },
+      field: 'description',
+    },
+    {
+      scenario: '说明含孤立的低代理项',
+      changes: { description: '打\udc00车' },
+      field: 'description',
+    },
     {
       scenario: '说明超过 100 字',
       changes: { description: '🚕'.repeat(101) },

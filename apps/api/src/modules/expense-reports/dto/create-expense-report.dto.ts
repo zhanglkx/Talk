@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { requestBody } from '@/common/validation/request-body.js'
-import { codePointLength, trimmedText } from '@/common/validation/text.js'
+import { codePointLength, databaseText, trimmedText } from '@/common/validation/text.js'
 
 export const expenseReportReasonSchema = trimmedText(1, 50, '事由').describe(
   '去首尾空白后为 1～50 个 Unicode 码点',
@@ -16,8 +16,8 @@ export const expenseReportItemFields = {
     .string({ error: '费用日期需为文本' })
     .regex(/^\d{4}-\d{2}-\d{2}$/, { error: '费用日期格式需为 YYYY-MM-DD' })
     .meta({ format: 'date', description: '按北京时间计算，从保存当日往前 90 天到当日，含两端' }),
-  description: z
-    .string({ error: '说明需为文本' })
+  // 明细说明保留原文，首尾空白也计入长度。
+  description: databaseText('说明')
     .refine((value) => codePointLength(value) <= 100, { error: '说明最多 100 字' })
     .default('')
     .meta({ maxLength: 100, description: '最多 100 个 Unicode 码点，允许空字符串' }),
