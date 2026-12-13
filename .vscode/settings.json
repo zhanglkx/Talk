@@ -49,5 +49,6 @@
   },
   "[markdown]": {
     "editor.formatOnSave": false
-  }
+  },
+  "chat.disableAIFeatures": true
 }
