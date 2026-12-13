@@ -1,4 +1,7 @@
+import { QueryFailedError } from 'typeorm'
+import { getSqlState } from '@/common/database/sql-state.js'
 import dataSource from '@/database/data-source.js'
+import { readSeedPassword } from '@/database/read-seed-password.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
@@ -10,7 +13,8 @@ async function seed() {
     throw new Error('演示数据只写入本机 expense_test，请使用 seed:test 命令')
   }
 
-  // 脚本独立运行，没有启动 NestJS，需要自己建立连接池并加载实体信息。
+  // 输入取消时直接退出，避免先写入部门或占用数据库连接。
+  const password = await readSeedPassword()
   await dataSource.initialize()
   try {
     // TypeORM 根据 DepartmentEntity 的表映射，返回专门操作 departments 表的 Repository。
@@ -25,10 +29,9 @@ async function seed() {
 
     const repositoryEmployee = dataSource.getRepository(EmployeeEntity)
 
-    // 前后两次计数只用于对比结果。即使表里已有数据，也可能还缺几个演示部门。
     const beforeEmployee = await repositoryEmployee.count()
 
-    await seedEmployees(repositoryEmployee)
+    await seedEmployees(repositoryEmployee, password)
 
     const afterEmployee = await repositoryEmployee.count()
     console.log(`初始化前有 ${before} 个部门，初始化后有 ${after} 个部门`)
@@ -39,4 +42,15 @@ async function seed() {
   }
 }
 
-await seed()
+try {
+  await seed()
+} catch (error) {
+  // TypeORM 的原始异常可能包含带密码哈希的 SQL 参数。
+  if (error instanceof QueryFailedError) {
+    const code = getSqlState(error)
+    console.error(code ? `初始化失败，数据库错误码 ${code}` : '初始化失败，数据库写入异常')
+  } else {
+    console.error(error instanceof Error ? error.message : '初始化失败')
+  }
+  process.exitCode = 1
+}

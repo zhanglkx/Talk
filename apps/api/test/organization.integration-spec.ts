@@ -106,8 +106,6 @@ describe('员工与部门（PostgreSQL）', () => {
   describe('初始化演示员工', () => {
     let repository: Repository<EmployeeEntity>
     const [first, second] = Object.values(demoEmployees)
-    const seed: (repo: Repository<EmployeeEntity>, password: string) => Promise<void> =
-      seedEmployees
 
     beforeEach(async () => {
       await useIsolatedSchema()
@@ -118,7 +116,7 @@ describe('员工与部门（PostgreSQL）', () => {
 
     it('每位新员工分别生成哈希，都能用本次输入的密码验证', async () => {
       const password = randomBytes(24).toString('base64url')
-      await seed(repository, password)
+      await seedEmployees(repository, password)
       const saved = await repository.find({ select: { id: true, passwordHash: true } })
       expect(saved).toHaveLength(Object.keys(demoEmployees).length)
       expect(new Set(saved.map(({ passwordHash }) => passwordHash)).size).toBe(saved.length)
@@ -137,12 +135,12 @@ describe('员工与部门（PostgreSQL）', () => {
       await repository.insert(existing)
       const before = await repository.find({ order: { id: 'ASC' } })
 
-      await seed(repository, randomBytes(24).toString('base64url'))
+      await seedEmployees(repository, randomBytes(24).toString('base64url'))
 
       expect(await repository.find({ order: { id: 'ASC' } })).toEqual(before)
     })
 
-    it('重跑时补齐缺失员工，保留已改的姓名、密码、部门和停用状态', async () => {
+    it('重跑时仅为缺失员工设置本次密码，保留已有员工的姓名、密码、部门和停用状态', async () => {
       const existing = {
         ...employee(demoDepartments.administration.id),
         id: first.id,
@@ -151,7 +149,9 @@ describe('员工与部门（PostgreSQL）', () => {
         enabled: false,
       }
       await repository.insert(existing)
-      await seed(repository, randomBytes(24).toString('base64url'))
+      // 首尾空格属于本次输入，初始化不能擅自清理。
+      const password = ` ${randomBytes(24).toString('base64url')} `
+      await seedEmployees(repository, password)
       const saved = await repository.findOneOrFail({
         where: { id: first.id },
         select: { id: true, userName: true, passwordHash: true, enabled: true, departmentId: true },
@@ -160,7 +160,13 @@ describe('员工与部门（PostgreSQL）', () => {
       expect(saved.enabled).toBe(false)
       expect(saved.departmentId).toBe(existing.departmentId)
       expect(saved.passwordHash === existing.passwordHash).toBe(true)
-      expect(await repository.existsBy({ id: second.id, uid: second.uid })).toBe(true)
+
+      const added = await repository.findOneOrFail({
+        where: { id: second.id, uid: second.uid },
+        select: { id: true, passwordHash: true },
+      })
+      expect(await verifyPassword(added.passwordHash, password)).toBe(true)
+      expect(await verifyPassword(added.passwordHash, password.trim())).toBe(false)
     })
 
     async function expectIdentityConflict() {
@@ -170,7 +176,10 @@ describe('员工与部门（PostgreSQL）', () => {
       // 必须在写入前识别身份冲突，不能靠数据库的非空或唯一约束报错来通过测试。
       await expect(
         runner.manager.transaction((manager) =>
-          seed(manager.getRepository(EmployeeEntity), randomBytes(24).toString('base64url')),
+          seedEmployees(
+            manager.getRepository(EmployeeEntity),
+            randomBytes(24).toString('base64url'),
+          ),
         ),
       ).rejects.toThrow(/演示员工身份冲突/)
       expect(await readIdentities()).toEqual(before)

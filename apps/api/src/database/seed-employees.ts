@@ -1,9 +1,10 @@
 import { In, type Repository } from 'typeorm'
+import { hashPassword } from '@/common/security/password-hash.js'
 import { demoEmployees } from '@/database/seed-data.js'
 import type { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
 // 由调用方传入 Repository，测试时就能用同一套写入逻辑操作事务内的临时表。
-export async function seedEmployees(repository: Repository<EmployeeEntity>) {
+export async function seedEmployees(repository: Repository<EmployeeEntity>, password: string) {
   const employees = Object.values(demoEmployees)
 
   const ids = employees.map((item) => item.id)
@@ -20,5 +21,13 @@ export async function seedEmployees(repository: Repository<EmployeeEntity>) {
   })
 
   if (newEmployees.length === 0) return
-  await repository.createQueryBuilder().insert().values(newEmployees).execute()
+
+  // 每位员工单独生成哈希，逐个等待可以避免同时启动整批哈希计算。
+  const employeesToInsert = []
+  for (const employee of newEmployees) {
+    const passwordHash = await hashPassword(password)
+    employeesToInsert.push({ ...employee, passwordHash })
+  }
+
+  await repository.createQueryBuilder().insert().values(employeesToInsert).execute()
 }
