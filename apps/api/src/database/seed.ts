@@ -17,25 +17,28 @@ async function seed() {
   const password = await readSeedPassword()
   await dataSource.initialize()
   try {
-    // TypeORM 根据 DepartmentEntity 的表映射，返回专门操作 departments 表的 Repository。
-    const repository = dataSource.getRepository(DepartmentEntity)
+    const result = await dataSource.transaction(async (manager) => {
+      // TypeORM 根据 DepartmentEntity 的表映射，返回专门操作 departments 表的 Repository。
+      const repository = manager.getRepository(DepartmentEntity)
+      // 前后两次计数只用于对比结果。即使表里已有数据，也可能还缺几个演示部门。
+      const before = await repository.count()
 
-    // 前后两次计数只用于对比结果。即使表里已有数据，也可能还缺几个演示部门。
-    const before = await repository.count()
+      await seedDepartments(repository)
 
-    await seedDepartments(repository)
+      const after = await repository.count()
 
-    const after = await repository.count()
+      const repositoryEmployee = manager.getRepository(EmployeeEntity)
 
-    const repositoryEmployee = dataSource.getRepository(EmployeeEntity)
+      const beforeEmployee = await repositoryEmployee.count()
 
-    const beforeEmployee = await repositoryEmployee.count()
+      await seedEmployees(repositoryEmployee, password)
 
-    await seedEmployees(repositoryEmployee, password)
+      const afterEmployee = await repositoryEmployee.count()
 
-    const afterEmployee = await repositoryEmployee.count()
-    console.log(`初始化前有 ${before} 个部门，初始化后有 ${after} 个部门`)
-    console.log(`初始化前有 ${beforeEmployee} 个员工，初始化后有 ${afterEmployee} 个员工`)
+      return { before, after, beforeEmployee, afterEmployee }
+    })
+
+    console.log('🚀日志=====', { result })
   } finally {
     // 即使查询或写入失败也要关闭连接池。让错误继续向外抛出，避免脚本误报成功。
     await dataSource.destroy()
