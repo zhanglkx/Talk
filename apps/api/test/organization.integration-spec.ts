@@ -103,9 +103,10 @@ describe('员工与部门（PostgreSQL）', () => {
     })
   })
 
-  describe('初始化演示员工', () => {
+  // 逐一生成并验证整批员工的 Argon2 哈希，为较慢的测试机留出时间。
+  describe('初始化演示员工', { timeout: 30_000 }, () => {
     let repository: Repository<EmployeeEntity>
-    const [first, second] = Object.values(demoEmployees)
+    const { alice: first, bob: second } = demoEmployees
 
     beforeEach(async () => {
       await useIsolatedSchema()
@@ -114,13 +115,33 @@ describe('员工与部门（PostgreSQL）', () => {
       repository = runner.manager.getRepository(EmployeeEntity)
     })
 
-    it('每位新员工分别生成哈希，都能用本次输入的密码验证', async () => {
+    function readEmployeesWithHashes() {
+      return repository.find({
+        select: {
+          id: true,
+          uid: true,
+          userName: true,
+          departmentId: true,
+          enabled: true,
+          passwordHash: true,
+        },
+      })
+    }
+
+    it('每位新员工的资料都正确，并能用本次输入的密码验证各自的哈希', async () => {
       const password = randomBytes(24).toString('base64url')
       await seedEmployees(repository, password)
-      const saved = await repository.find({ select: { id: true, passwordHash: true } })
+      const saved = await readEmployeesWithHashes()
       expect(saved).toHaveLength(Object.keys(demoEmployees).length)
       expect(new Set(saved.map(({ passwordHash }) => passwordHash)).size).toBe(saved.length)
-      for (const row of saved) {
+      const byId = new Map(saved.map((row) => [row.id, row]))
+      for (const { id, uid, userName, departmentId, enabled } of Object.values(demoEmployees)) {
+        const row = byId.get(id)
+        if (!row) throw new Error('缺少预期的演示员工')
+        expect(row.uid).toBe(uid)
+        expect(row.userName).toBe(userName)
+        expect(row.departmentId).toBe(departmentId)
+        expect(row.enabled).toBe(enabled)
         expect(await verifyPassword(row.passwordHash, password)).toBe(true)
       }
     })
@@ -140,33 +161,36 @@ describe('员工与部门（PostgreSQL）', () => {
       expect(await repository.find({ order: { id: 'ASC' } })).toEqual(before)
     })
 
-    it('重跑时仅为缺失员工设置本次密码，保留已有员工的姓名、密码、部门和停用状态', async () => {
-      const existing = {
-        ...employee(demoDepartments.administration.id),
-        id: first.id,
-        uid: first.uid,
-        userName: '改名后的员工',
-        enabled: false,
-      }
+    it('从两人补齐到 50 人，保留原有资料和密码，只给新员工设置本次密码', async () => {
+      const existing = [
+        {
+          ...first,
+          userName: '改名后的员工',
+          departmentId: demoDepartments.administration.id,
+          enabled: false,
+          passwordHash: 'original-hash-a',
+        },
+        { ...second, passwordHash: 'original-hash-b' },
+      ]
       await repository.insert(existing)
+
       // 首尾空格属于本次输入，初始化不能擅自清理。
       const password = ` ${randomBytes(24).toString('base64url')} `
       await seedEmployees(repository, password)
-      const saved = await repository.findOneOrFail({
-        where: { id: first.id },
-        select: { id: true, userName: true, passwordHash: true, enabled: true, departmentId: true },
-      })
-      expect(saved.userName).toBe(existing.userName)
-      expect(saved.enabled).toBe(false)
-      expect(saved.departmentId).toBe(existing.departmentId)
-      expect(saved.passwordHash === existing.passwordHash).toBe(true)
+      const saved = await readEmployeesWithHashes()
+      expect(saved).toHaveLength(50)
+      for (const { passwordHash, ...original } of existing) {
+        const row = saved.find(({ id }) => id === original.id)
+        expect(row?.passwordHash === passwordHash).toBe(true)
+        expect(row).toMatchObject(original)
+      }
 
-      const added = await repository.findOneOrFail({
-        where: { id: second.id, uid: second.uid },
-        select: { id: true, passwordHash: true },
-      })
-      expect(await verifyPassword(added.passwordHash, password)).toBe(true)
-      expect(await verifyPassword(added.passwordHash, password.trim())).toBe(false)
+      const added = saved.filter(({ id }) => id !== first.id && id !== second.id)
+      expect(added).toHaveLength(48)
+      for (const { passwordHash } of added) {
+        expect(await verifyPassword(passwordHash, password)).toBe(true)
+      }
+      expect(await verifyPassword(added[0].passwordHash, password.trim())).toBe(false)
     })
 
     async function expectIdentityConflict() {
