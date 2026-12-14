@@ -12,27 +12,54 @@ describe('JWT 启动配置', () => {
     expect(result.expiresIn).toBe(seconds)
   })
 
-  it.each([undefined, '', '   ', 123])('拒绝缺失、空白或非文本密钥（%#）', (value) => {
+  it.each([undefined, '', ' '.repeat(32), 123])('拒绝缺失、空白或非文本密钥（%#）', (value) => {
     expect(() => readJwtConfig({ ...valid, JWT_SECRET: value })).toThrow(/JWT_SECRET|密钥/)
   })
 
-  it.each([undefined, '', '  ', '0', '-1', '1.5', '900s', 'Infinity'])(
-    '有效期不是正整数秒时指出有效期错误（%#）',
-    (value) => {
-      expect(() => readJwtConfig({ ...valid, JWT_EXPIRES_IN: value })).toThrow(
-        /JWT_EXPIRES_IN|有效期|时间间隔|过期时间/,
-      )
-    },
-  )
+  it('密钥至少 32 字节，长度不足时不在错误中暴露原始值', () => {
+    const boundary = secret.slice(0, 32)
+    const short = boundary.slice(1)
+    expect(readJwtConfig({ ...valid, JWT_SECRET: boundary }).secret === boundary).toBe(true)
+    expect(() => readJwtConfig({ ...valid, JWT_SECRET: short })).toThrow(
+      /^JWT_SECRET 至少需要 32 字节$/,
+    )
+  })
+
+  it.each([
+    undefined,
+    '',
+    '  ',
+    '0',
+    '-1',
+    '1.5',
+    '900s',
+    'Infinity',
+    '1e3',
+    '0x10',
+    '9007199254740992',
+    true,
+    0,
+    -1,
+    1.5,
+  ])('拒绝非法的有效期 %j', (value) => {
+    expect(() => readJwtConfig({ ...valid, JWT_EXPIRES_IN: value })).toThrow(/JWT_EXPIRES_IN/)
+  })
+
+  it('API 启动时提供已校验的密钥和数字秒数', () => {
+    const config = validateEnvironment({ DATABASE_URL: 'development-only', ...valid })
+    expect(config.jwtConfig.secret === secret).toBe(true)
+    expect(config.jwtConfig.expiresIn).toBe(900)
+  })
 
   it('数据库配置可单独读取，API 启动时还须校验 JWT 配置', () => {
     // 仅调用配置函数，不建立数据库连接。
     const database = { DATABASE_URL: 'development-only' }
     expect(readDatabaseConnection(database)).toEqual({ url: database.DATABASE_URL })
-    expect(() => validateEnvironment({ ...database, ...valid })).not.toThrow()
     expect(() => validateEnvironment({ ...database, JWT_EXPIRES_IN: '900' })).toThrow(
       /JWT_SECRET|密钥/,
     )
-    expect(() => validateEnvironment({ ...database, ...valid, JWT_EXPIRES_IN: '0' })).toThrow()
+    expect(() => validateEnvironment({ ...database, ...valid, JWT_EXPIRES_IN: '0' })).toThrow(
+      /JWT_EXPIRES_IN/,
+    )
   })
 })
