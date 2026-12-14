@@ -1,0 +1,26 @@
+apps/web/package.json
+  s_9fdc73e6dd1ba0::t_d605008d2623b3 23
+docs/plan/W03-登录与鉴权.md
+  s_9fdc73e6dd1ba0::t_7346c21969ab39 107-108
+apps/web/src/features/expense-reports/ExpenseReportForm.tsx
+  s_9fdc73e6dd1ba0::t_de34bbb956b3fe 2-4,31-32,151-154,158-165
+  s_9fdc73e6dd1ba0::t_92fd9a8fe15e0a 155-157
+pnpm-lock.yaml
+  s_9fdc73e6dd1ba0::t_42571974b68a71 303-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "5344e2980d1b54f9416d08a82f29fb36d6ca8a9c",
+  "prompts": {},
+  "sessions": {
+    "s_9fdc73e6dd1ba0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274f9-0d22-7ed3-927a-2260ce2ba3de",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
