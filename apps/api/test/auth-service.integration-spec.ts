@@ -1,7 +1,9 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { HttpException } from '@nestjs/common'
+import { JwtService } from '@nestjs/jwt'
 import { DataSource } from 'typeorm'
 import { hashPassword } from '@/common/security/password-hash.js'
+import { readJwtConfig } from '@/config/environment.js'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
@@ -19,7 +21,9 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     schema,
     extra: { options: `-c search_path=${schema}` },
   })
-  const service = new AuthService(db)
+  const { secret, expiresIn } = readJwtConfig(process.env)
+  const service = new AuthService(db, new JwtService({ secret, signOptions: { expiresIn } }))
+  const activeId = randomUUIDv7()
   const activeUid = randomUUIDv7()
   const disabledUid = randomUUIDv7()
   const password = ` ${randomBytes(24).toString('base64url')} `
@@ -38,7 +42,7 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
       await runner.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
       for (const uid of [activeUid, disabledUid]) {
         await runner.manager.insert(EmployeeEntity, {
-          id: randomUUIDv7(),
+          id: uid === activeUid ? activeId : randomUUIDv7(),
           uid,
           departmentId,
           userName: '测试员工',
@@ -59,9 +63,12 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     }
   })
 
-  it('启用员工能用包含首尾空格的原密码通过验证', async () => {
-    const result = await service.login(activeUid, password)
-    expect(result).toBe(true)
+  it('启用员工用带首尾空格的原密码登录，凭证标识数据库中的员工主键', async () => {
+    const token = await service.login(activeUid, password)
+    const verifier = new JwtService({ secret })
+    const claims = await verifier.verifyAsync<{ sub: string; iat: number; exp: number }>(token)
+    expect(claims.sub).toBe(activeId)
+    expect(claims.exp - claims.iat).toBe(expiresIn)
   })
 
   async function expectUnauthorized(uid: string, input: string) {

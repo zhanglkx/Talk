@@ -3,10 +3,14 @@ import { InjectDataSource } from '@nestjs/typeorm'
 import { type DataSource } from 'typeorm'
 import { verifyPassword } from '@/common/security/password-hash.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { JwtService } from '@nestjs/jwt'
 
 @Injectable()
 export class AuthService {
-  constructor(@InjectDataSource() private readonly datasource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly datasource: DataSource,
+    private readonly jwtService: JwtService,
+  ) {}
 
   async login(uid: string, password: string) {
     const res = this.datasource.transaction(async (manager) => {
@@ -28,7 +32,10 @@ export class AuthService {
       if (!isMatch) {
         throw new UnauthorizedException('账号或密码错误')
       }
-      return true
+
+      const jwt = this.jwtService.signAsync({ sub: user.id })
+
+      return jwt
     })
 
     return res

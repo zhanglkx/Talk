@@ -38,7 +38,8 @@ describe('登录路由与模块注册', () => {
   })
 
   it('登录成功返回 200，服务收到去除首尾空白的账号和原始密码', async () => {
-    const login = vi.spyOn(app.get(AuthService), 'login').mockResolvedValue(true)
+    const token = randomBytes(24).toString('base64url')
+    const login = vi.spyOn(app.get(AuthService), 'login').mockResolvedValue(token)
     const uid = randomUUIDv7()
     const password = ` ${randomBytes(24).toString('base64url')} `
     const response = await request(app.getHttpServer())
@@ -52,7 +53,7 @@ describe('登录路由与模块注册', () => {
     expect(receivedUid === uid).toBe(true)
     expect(receivedPassword === password).toBe(true)
     expect(response.text.includes(password.trim())).toBe(false)
-    expect(response.body.data).toBe(true)
+    expect(response.body.data === token).toBe(true)
   })
 
   it('匿名请求能到达注册的登录服务，并沿用服务的 401 响应', async () => {
@@ -67,6 +68,7 @@ describe('登录路由与模块注册', () => {
       .expect(401)
     expect(login.mock.calls.length).toBe(1)
     expect(response.body.message).toBe('账号或密码错误')
+    expect('data' in response.body).toBe(false)
     expect(response.text.includes(password)).toBe(false)
   })
 })
