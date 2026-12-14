@@ -1,4 +1,6 @@
 // 页面和业务 Hook 的公共入口；HTTP 实例与错误归一化实现留在 api 内部。
+export { authApi } from '@/api/auth/index.ts'
+export type { LoginInput } from '@/api/auth/types.ts'
 export { healthApi } from '@/api/health/index.ts'
 export type { HealthResponse } from '@/api/health/types.ts'
 export { expenseTypesApi } from '@/api/expense-types/index.ts'
