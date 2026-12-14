@@ -1,13 +1,12 @@
 import { randomUUIDv7 } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { DataSource, In } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
-import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
+import { requestAs } from './support/http.js'
 
 describe('草稿列表（PostgreSQL）', () => {
   const owner = randomUUIDv7()
@@ -29,7 +28,6 @@ describe('草稿列表（PostgreSQL）', () => {
     updatedAt: new Date('2026-12-03T00:00:00Z'),
   }))
   const otherDraft = { ...drafts[0], id: randomUUIDv7(), applicantId: otherApplicant }
-  let applicantId = owner
   let app: INestApplication<App> | undefined
   let db: DataSource
 
@@ -37,19 +35,12 @@ describe('草稿列表（PostgreSQL）', () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
     readTestDatabaseConnection(process.env)
     const { AppModule } = await import('@/app.module.js')
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(APPLICANT_ID_RESOLVER)
-      .useValue(() => applicantId)
-      .compile()
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
     app = moduleRef.createNestApplication({ logger: false })
     configureApp(app)
     await app.init()
     db = app.get(DataSource)
     await db.manager.insert(ExpenseReportEntity, [...drafts, otherDraft])
-  })
-
-  beforeEach(() => {
-    applicantId = owner
   })
 
   afterAll(async () => {
@@ -62,9 +53,11 @@ describe('草稿列表（PostgreSQL）', () => {
     }
   })
 
-  async function list(query: { page?: number; pageSize?: number; keyword?: string } = {}) {
-    if (!app) throw new Error('测试 API 尚未启动')
-    const response = await request(app.getHttpServer())
+  async function list(
+    query: { page?: number; pageSize?: number; keyword?: string } = {},
+    applicantId = owner,
+  ) {
+    const response = await requestAs(app, applicantId)
       .get('/api/v1/expense-reports')
       .query(query)
       .expect(200)
@@ -103,8 +96,7 @@ describe('草稿列表（PostgreSQL）', () => {
   })
 
   it('第二位申请人只看到自己的草稿，计数也限定为本人', async () => {
-    applicantId = otherApplicant
-    const result = await list({ keyword: 'taxi' })
+    const result = await list({ keyword: 'taxi' }, otherApplicant)
     expect(result.total).toBe(1)
     expect(result.items.map((item) => item.id)).toEqual([otherDraft.id])
   })

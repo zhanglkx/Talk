@@ -1,15 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Logger, type INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { DataSource, In } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
-import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { requestAs } from './support/http.js'
 
 type DraftItem = {
   id: string
@@ -41,7 +40,6 @@ describe('编辑草稿事务（PostgreSQL）', () => {
   const outOfRangeDate = new Date(now.getTime() - 92 * 24 * 60 * 60 * 1000)
     .toISOString()
     .slice(0, 10)
-  let currentApplicant = owner
   let app: INestApplication<App> | undefined
   let db: DataSource
 
@@ -49,10 +47,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
     readTestDatabaseConnection(process.env)
     const { AppModule } = await import('@/app.module.js')
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(APPLICANT_ID_RESOLVER)
-      .useValue(() => currentApplicant)
-      .compile()
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
     app = moduleRef.createNestApplication({ logger: false })
     configureApp(app)
     await app.init()
@@ -61,10 +56,6 @@ describe('编辑草稿事务（PostgreSQL）', () => {
       ExpenseTypeEntity,
       types.map((type) => ({ ...type })),
     )
-  })
-
-  beforeEach(() => {
-    currentApplicant = owner
   })
 
   afterEach(() => vi.restoreAllMocks())
@@ -80,21 +71,16 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     }
   })
 
-  function server() {
-    if (!app) throw new Error('测试 API 尚未启动')
-    return app.getHttpServer()
-  }
-
   async function createDraft(reason: string, items: NewItem[]) {
-    const response = await request(server())
+    const response = await requestAs(app, owner)
       .post(path)
       .send({ reason, items: items.map((item) => ({ ...item, incurredOn })) })
       .expect(201)
     return response.body.data as Draft
   }
 
-  function postUpdate(id: string, body: object) {
-    return request(server()).post(`${path}/${id}/update`).send(body)
+  function postUpdate(id: string, body: object, applicantId = owner) {
+    return requestAs(app, applicantId).post(`${path}/${id}/update`).send(body)
   }
 
   // 把详情里的一行还原成编辑请求里的原有行，带上原明细 ID。
@@ -160,7 +146,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     )
     expect(await db.manager.countBy(ExpenseReportItemEntity, { id: removed.id })).toBe(0)
 
-    const detail = await request(server()).get(`${path}/${draft.id}`).expect(200)
+    const detail = await requestAs(app, owner).get(`${path}/${draft.id}`).expect(200)
     expect(response.body).toStrictEqual({ data: detail.body.data, requestId })
   })
 
@@ -298,11 +284,14 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     const id = ownDraft ? draft.id : randomUUIDv7()
     const before = await snapshot(draft.id)
 
-    currentApplicant = applicant
-    const response = await postUpdate(id, {
-      reason: '编辑-越权改写',
-      items: [{ ...keep(draft.items[0]), amountCents: 99 }],
-    }).expect(404)
+    const response = await postUpdate(
+      id,
+      {
+        reason: '编辑-越权改写',
+        items: [{ ...keep(draft.items[0]), amountCents: 99 }],
+      },
+      applicant,
+    ).expect(404)
 
     expect(response.body).toStrictEqual({
       code: 40402,

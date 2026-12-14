@@ -5,10 +5,10 @@ import {
   type ExecutionContext,
 } from '@nestjs/common'
 import { JsonWebTokenError, JwtService } from '@nestjs/jwt'
-import type { Request } from 'express'
 import { z } from 'zod'
-
-type AuthRequest = Request & { employeeId?: string }
+import { Reflector } from '@nestjs/core'
+import { IS_PUBLIC_KEY } from '@/modules/auth/public.decorator.js'
+import type { AuthRequest } from '@/common/request-context.js'
 
 // 验签会检查已有的过期时间，这里还要拒绝没有过期时间的凭证。
 const claimsSchema = z.object({
@@ -18,9 +18,19 @@ const claimsSchema = z.object({
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ])
+
+    if (isPublic) return true
+
     const request = context.switchToHttp().getRequest<AuthRequest>()
     const token = request.headers.authorization?.match(/^Bearer +([^\s,]+)$/i)?.[1]
     // 同名请求头可能被合并或只保留第一条，拒绝身份不明确的请求。

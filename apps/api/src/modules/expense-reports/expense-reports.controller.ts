@@ -3,14 +3,13 @@ import {
   Controller,
   Post,
   Get,
-  UseGuards,
   ParseUUIDPipe,
   Param,
   HttpStatus,
   HttpCode,
   Query,
 } from '@nestjs/common'
-import { ApplicantGuard, ApplicantId } from '@/modules/expense-reports/applicant-identity.js'
+import { ApplicantId } from '@/modules/expense-reports/applicant-identity.js'
 import {
   createExpenseReportSchema,
   type CreateExpenseReportDto,
@@ -27,8 +26,6 @@ import {
 } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
 
 @Controller('expense-reports')
-// 守卫覆盖所有草稿路由。每个接口再把守卫确定的身份交给 Service，限定能读写的单据范围。
-@UseGuards(ApplicantGuard)
 @ExpenseReportDocs.common()
 export class ExpenseReportsController {
   constructor(private readonly expenseReportsService: ExpenseReportsService) {}

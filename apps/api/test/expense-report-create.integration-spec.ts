@@ -1,15 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto'
 import { Logger, type INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { DataSource, In, type QueryRunner } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
-import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { requestAs } from './support/http.js'
 
 describe('新建草稿事务（PostgreSQL）', () => {
   const path = '/api/v1/expense-reports'
@@ -39,10 +38,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
     readTestDatabaseConnection(process.env)
     const { AppModule } = await import('@/app.module.js')
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(APPLICANT_ID_RESOLVER)
-      .useValue(() => applicantId)
-      .compile()
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
     app = moduleRef.createNestApplication({ logger: false })
     configureApp(app)
     await app.init()
@@ -68,8 +64,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
   })
 
   function postDraft(body: object) {
-    if (!app) throw new Error('测试 API 尚未启动')
-    return request(app.getHttpServer()).post(path).send(body)
+    return requestAs(app, applicantId).post(path).send(body)
   }
 
   it('按提交顺序保存两条明细并返回与数据库一致的 201 详情', async () => {

@@ -2,14 +2,34 @@ import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { UnauthorizedException } from '@nestjs/common'
 import { ExecutionContextHost } from '@nestjs/core/internal'
 import { JwtService } from '@nestjs/jwt'
+import { Test, type TestingModule } from '@nestjs/testing'
 import { AuthGuard } from '@/modules/auth/auth.guard.js'
+
+// 模拟没有匿名标记的路由，让守卫能读取控制器和方法上的元数据。
+class ProtectedController {
+  list(this: void) {}
+}
 
 describe('登录守卫', () => {
   const secret = randomBytes(32).toString('hex')
   const signer = new JwtService({ secret, signOptions: { expiresIn: 900 } })
-  const guard = new AuthGuard(new JwtService({ secret }))
+  const verifier = new JwtService({ secret })
   const sub = randomUUIDv7()
   const token = signer.sign({ sub })
+  let moduleRef: TestingModule
+  let guard: AuthGuard
+
+  beforeAll(async () => {
+    moduleRef = await Test.createTestingModule({
+      providers: [AuthGuard, { provide: JwtService, useValue: verifier }],
+    }).compile()
+    guard = moduleRef.get(AuthGuard)
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+  afterAll(async () => {
+    await moduleRef?.close()
+  })
 
   function createRequest(authorization?: string, distinct?: string[]) {
     const request = {
@@ -18,7 +38,12 @@ describe('登录守卫', () => {
       body: { employeeId: randomUUIDv7() },
       employeeId: undefined as string | undefined,
     }
-    return { request, context: new ExecutionContextHost([request]) }
+    const context = new ExecutionContextHost(
+      [request],
+      ProtectedController,
+      ProtectedController.prototype.list,
+    )
+    return { request, context }
   }
 
   it('两名员工同时访问时，只把各自凭证的员工主键写入当前请求', async () => {
@@ -43,11 +68,10 @@ describe('登录守卫', () => {
   })
 
   it('验签服务的非凭证异常交给全局过滤器处理', async () => {
-    const verifier = new JwtService({ secret })
     const failure = new Error('验签服务异常')
     vi.spyOn(verifier, 'verifyAsync').mockRejectedValueOnce(failure)
     const { context, request } = createRequest(`Bearer ${token}`)
-    await expect(new AuthGuard(verifier).canActivate(context)).rejects.toBe(failure)
+    await expect(guard.canActivate(context)).rejects.toBe(failure)
     expect(request.employeeId).toBeUndefined()
   })
 

@@ -1,19 +1,13 @@
 import { randomUUIDv7 } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
-import { Test } from '@nestjs/testing'
-import { getRepositoryToken } from '@nestjs/typeorm'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { configureApp } from '@/configure-app.js'
 import { configureOpenApi } from '@/configure-openapi.js'
-import { APPLICANT_ID_RESOLVER } from '@/modules/expense-reports/applicant-identity.js'
 import type { CreateExpenseReportDto } from '@/modules/expense-reports/dto/create-expense-report.dto.js'
 import type { GetExpenseReportDto } from '@/modules/expense-reports/dto/get-expense-report.dto.js'
-import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
-import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
-import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.module.js'
 import { ExpenseReportsService } from '@/modules/expense-reports/expense-reports.service.js'
-import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { apiWithoutDatabase, requestAs } from './support/http.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
 const path = '/api/v1/expense-reports'
@@ -30,50 +24,27 @@ const listDrafts = vi.fn((_applicantId: string, { page, pageSize }: GetExpenseRe
   pageSize,
 }))
 
-async function createApp({
-  applicantIdResolver,
-}: {
-  applicantIdResolver?: () => string | undefined
-} = {}): Promise<INestApplication<App>> {
-  const builder = Test.createTestingModule({ imports: [ExpenseReportsModule] })
-    .overrideProvider(getRepositoryToken(ExpenseReportEntity))
-    .useValue({})
-    .overrideProvider(getRepositoryToken(ExpenseReportItemEntity))
-    .useValue({})
-    .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
-    .useValue({})
-    .overrideProvider(ExpenseReportsService)
-    .useValue({ create: createDraft, findAll: listDrafts })
-
-  if (applicantIdResolver) {
-    builder.overrideProvider(APPLICANT_ID_RESOLVER).useValue(applicantIdResolver)
-  }
-  const fixture = await builder.compile()
-  const app: INestApplication<App> = fixture.createNestApplication()
-  configureApp(app)
-  configureOpenApi(app)
-  await app.init()
-  return app
-}
-
 describe('草稿接口的申请人与请求参数 (e2e)', () => {
+  const employeeId = randomUUIDv7()
   let app: INestApplication<App>
 
   beforeAll(async () => {
-    app = await createApp()
+    const builder = await apiWithoutDatabase()
+    const fixture = await builder
+      .overrideProvider(ExpenseReportsService)
+      .useValue({ create: createDraft, findAll: listDrafts })
+      .compile()
+    app = fixture.createNestApplication({ logger: false })
+    configureApp(app)
+    configureOpenApi(app)
+    await app.init()
   })
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.stubEnv('NODE_ENV', 'test')
-  })
-
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
+  beforeEach(() => vi.clearAllMocks())
 
   afterAll(async () => {
-    await app.close()
+    vi.unstubAllEnvs()
+    await app?.close()
   })
 
   describe('生成的 OpenAPI 文档', () => {
@@ -165,21 +136,16 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
           }).success,
         ).toBe(true)
       }
-      const invalid = await request(app.getHttpServer())
+      const invalid = await requestAs(app, employeeId)
         .post(path)
         .send({ ...validBody, items: [{ ...item, amountCents: 0 }] })
         .expect(400)
+      const anonymous = await request(app.getHttpServer()).get(path).expect(401)
       for (const route of [create, list, detail, update]) {
         expect(contract(route.responses['400']).safeParse(invalid.body).success).toBe(true)
         const unauthorized = contract(route.responses['401'])
-        expect(
-          unauthorized.safeParse({
-            code: 401,
-            message: '缺少申请人身份',
-            requestId: randomUUIDv7(),
-          }).success,
-        ).toBe(true)
-        expect(unauthorized.safeParse({ message: '缺少申请人身份' }).success).toBe(false)
+        expect(unauthorized.safeParse(anonymous.body).success).toBe(true)
+        expect(unauthorized.safeParse({ message: anonymous.body.message }).success).toBe(false)
       }
     })
   })
@@ -191,14 +157,14 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
       query: { page: '2', pageSize: '1', keyword: '  打车  ' },
       expected: { page: 2, pageSize: 1, keyword: '打车' },
     },
-  ])('列表在$name时向 Service 传入校验后的查询参数', async ({ query, expected }) => {
-    await request(app.getHttpServer()).get(path).query(query).expect(200)
+  ])('列表在「$name」时向 Service 传入员工主键和校验后的查询参数', async ({ query, expected }) => {
+    await requestAs(app, employeeId).get(path).query(query).expect(200)
 
-    expect(listDrafts).toHaveBeenCalledExactlyOnceWith(expect.any(String), expected)
+    expect(listDrafts).toHaveBeenCalledExactlyOnceWith(employeeId, expected)
   })
 
   it('列表拒绝重复的页码并在 400 响应中指出字段', async () => {
-    const response = await request(app.getHttpServer()).get(`${path}?page=1&page=2`).expect(400)
+    const response = await requestAs(app, employeeId).get(`${path}?page=1&page=2`).expect(400)
 
     expect(response.body).toMatchObject({
       code: 400,
@@ -208,7 +174,7 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
   })
 
   it('列表拒绝用查询参数指定申请人', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await requestAs(app, employeeId)
       .get(path)
       .query({ applicantId: randomUUIDv7() })
       .expect(400)
@@ -221,7 +187,7 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
   })
 
   it('列表拒绝含空字符的关键词，避免把无法查询的文本传给数据库', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await requestAs(app, employeeId)
       .get(path)
       .query({ keyword: '差旅\u0000费' })
       .expect(400)
@@ -234,7 +200,7 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
   })
 
   it('接受事由、明细条数和金额的下限，交付已整理的 DTO', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await requestAs(app, employeeId)
       .post(path)
       .send({ ...validBody, reason: '  交  ' })
       .expect(201)
@@ -242,9 +208,9 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     const dto = { reason: '交', items: [{ ...item, description: '' }] }
     const requestId = response.get('X-Request-Id')
     expect(requestId).toEqual(expect.any(String))
-    expect(createDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String), dto)
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith(employeeId, dto)
     expect(response.body).toStrictEqual({
-      data: { applicantId: expect.any(String), ...dto },
+      data: { applicantId: employeeId, ...dto },
       requestId,
     })
   })
@@ -253,16 +219,16 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     const maxItem = { ...item, amountCents: 5_000_000, description: '🚕'.repeat(100) }
     const body = { reason: '🚕'.repeat(50), items: Array.from({ length: 20 }, () => maxItem) }
 
-    await request(app.getHttpServer()).post(path).send(body).expect(201)
+    await requestAs(app, employeeId).post(path).send(body).expect(201)
 
-    expect(createDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String), body)
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith(employeeId, body)
   })
 
   it('去掉事由首尾空格，保留明细说明的空格和完整 emoji', async () => {
     const items = [{ ...item, description: '  🚕  ' }]
-    await request(app.getHttpServer()).post(path).send({ reason: '  交通  ', items }).expect(201)
+    await requestAs(app, employeeId).post(path).send({ reason: '  交通  ', items }).expect(201)
 
-    expect(createDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith(employeeId, {
       reason: '交通',
       items,
     })
@@ -288,7 +254,7 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
     },
     { scenario: '明细不是数组', body: { ...validBody, items: item }, field: ['items'] },
   ])('「$scenario」返回 400 及字段路径', async ({ body, field }) => {
-    const response = await request(app.getHttpServer()).post(path).send(body).expect(400)
+    const response = await requestAs(app, employeeId).post(path).send(body).expect(400)
 
     const requestId = response.get('X-Request-Id')
     expect(requestId).toEqual(expect.any(String))
@@ -328,7 +294,7 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
       field: 'description',
     },
   ])('第二条明细「$scenario」返回 400 并定位到该行', async ({ changes, field }) => {
-    const response = await request(app.getHttpServer())
+    const response = await requestAs(app, employeeId)
       .post(path)
       .send({ ...validBody, items: [item, { ...item, ...changes }] })
       .expect(400)
@@ -341,69 +307,64 @@ describe('草稿接口的申请人与请求参数 (e2e)', () => {
   })
 
   it.each([
+    { body: { ...validBody, employeeId: randomUUIDv7() }, field: 'employeeId' },
     { body: { ...validBody, applicantId: randomUUIDv7() }, field: 'applicantId' },
     { body: { ...validBody, items: [{ ...item, id: randomUUIDv7() }] }, field: 'id' },
   ])('拒绝多传的 $field 字段', async ({ body, field }) => {
-    const response = await request(app.getHttpServer()).post(path).send(body).expect(400)
+    const response = await requestAs(app, employeeId).post(path).send(body).expect(400)
 
     expect(response.body).toMatchObject({ code: 400, message: expect.stringContaining(field) })
     expect(createDraft).not.toHaveBeenCalled()
   })
 
-  it('开发和测试环境用同一个固定身份，查询串和请求头无法指定申请人', async () => {
-    await request(app.getHttpServer()).post(path).send(validBody).expect(201)
-    const [testApplicantId] = createDraft.mock.calls[0]
-    expect(testApplicantId).toMatch(/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i)
-
-    vi.stubEnv('NODE_ENV', 'development')
-    await request(app.getHttpServer())
+  it('查询串和自定义请求头无法改写凭证中的申请人', async () => {
+    const other = randomUUIDv7()
+    await requestAs(app, employeeId)
       .post(path)
-      .query({ applicantId: randomUUIDv7() })
-      .set('X-Applicant-Id', randomUUIDv7())
+      .query({ applicantId: other, employeeId: other })
+      .set('X-Applicant-Id', other)
+      .set('X-Employee-Id', other)
       .send(validBody)
       .expect(201)
 
-    expect(createDraft).toHaveBeenLastCalledWith(testApplicantId, expect.any(Object))
+    expect(createDraft).toHaveBeenCalledExactlyOnceWith(employeeId, expect.any(Object))
+  })
+
+  it('两名员工同时提交时，各自的草稿使用本人的主键', async () => {
+    const other = randomUUIDv7()
+    const [first, second] = await Promise.all(
+      [employeeId, other].map((id) => requestAs(app, id).post(path).send(validBody).expect(201)),
+    )
+    expect(first.body.data.applicantId).toBe(employeeId)
+    expect(second.body.data.applicantId).toBe(other)
     expect(createDraft).toHaveBeenCalledTimes(2)
   })
 
-  it.each(['production', 'development-extra', undefined])(
-    'NODE_ENV 为 %s 时没有身份，返回统一的 401',
-    async (environment) => {
-      vi.stubEnv('NODE_ENV', environment)
+  it('没有凭证时，查询串和自定义请求头不能代替登录', async () => {
+    const response = await request(app.getHttpServer())
+      .post(path)
+      .query({ applicantId: employeeId })
+      .set('X-Applicant-Id', employeeId)
+      .send(validBody)
+      .expect(401)
 
-      const response = await request(app.getHttpServer())
-        .post(path)
-        .query({ applicantId: randomUUIDv7() })
-        .set('X-Applicant-Id', randomUUIDv7())
-        .send(validBody)
-        .expect(401)
-
-      const requestId = response.get('X-Request-Id')
-      expect(requestId).toEqual(expect.any(String))
-      expect(response.body).toStrictEqual({ code: 401, message: expect.any(String), requestId })
-      expect(createDraft).not.toHaveBeenCalled()
-    },
-  )
-
-  it('先检查申请人身份，再校验请求体', async () => {
-    vi.stubEnv('NODE_ENV', 'production')
-
-    await request(app.getHttpServer()).post(path).send({}).expect(401)
-
+    const requestId = response.get('X-Request-Id')
+    expect(requestId).toEqual(expect.any(String))
+    expect(response.body).toStrictEqual({ code: 401, message: '请重新登录', requestId })
     expect(createDraft).not.toHaveBeenCalled()
   })
 
-  it('测试可以替换身份解析入口', async () => {
-    vi.stubEnv('NODE_ENV', 'production')
-    const applicantId = randomUUIDv7()
-    const overrideApp = await createApp({ applicantIdResolver: () => applicantId })
+  it('先检查登录凭证，再校验请求体', async () => {
+    await request(app.getHttpServer()).post(path).send({}).expect(401)
+    expect(createDraft).not.toHaveBeenCalled()
+  })
 
-    try {
-      await request(overrideApp.getHttpServer()).post(path).send(validBody).expect(201)
-      expect(createDraft).toHaveBeenCalledExactlyOnceWith(applicantId, expect.any(Object))
-    } finally {
-      await overrideApp.close()
-    }
+  it('没有凭证时，详情和编辑都返回 401', async () => {
+    const detail = path + '/' + randomUUIDv7()
+    await request(app.getHttpServer()).get(detail).expect(401)
+    await request(app.getHttpServer())
+      .post(detail + '/update')
+      .send(validBody)
+      .expect(401)
   })
 })

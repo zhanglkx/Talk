@@ -4,6 +4,8 @@ import { JwtModule } from '@nestjs/jwt'
 import type { validateEnvironment } from '@/config/environment.js'
 import { AuthController } from '@/modules/auth/auth.controller.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
+import { AuthGuard } from '@/modules/auth/auth.guard.js'
+import { APP_GUARD } from '@nestjs/core'
 
 @Module({
   imports: [
@@ -16,6 +18,12 @@ import { AuthService } from '@/modules/auth/auth.service.js'
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
+  providers: [
+    AuthService,
+    {
+      provide: APP_GUARD,
+      useClass: AuthGuard,
+    },
+  ],
 })
 export class AuthModule {}
