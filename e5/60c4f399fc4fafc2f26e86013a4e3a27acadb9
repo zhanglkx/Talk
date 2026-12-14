@@ -1,0 +1,19 @@
+pnpm-lock.yaml
+  s_eba2860bd8e85f::t_4aae901e3e45e6 2975,3505,4144,4148,4377,4539,4832,4838,4843,4906,4908,4910,4912,4914,4916,4918,5245,5558-5562
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "e560c4f399fc4fafc2f26e86013a4e3a27acadb9",
+  "prompts": {},
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}

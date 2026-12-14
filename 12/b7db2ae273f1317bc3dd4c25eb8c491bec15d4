@@ -1,0 +1,16 @@
+apps/api/src/modules/expense-reports/applicant-identity.ts
+  h_72b468a2b9f972 1-2,4-5,7-8,11
+apps/api/src/database/seed-data.ts
+  h_72b468a2b9f972 11,13,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "12b7db2ae273f1317bc3dd4c25eb8c491bec15d4",
+  "prompts": {},
+  "humans": {
+    "h_72b468a2b9f972": {
+      "author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}

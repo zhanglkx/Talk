@@ -1,0 +1,14 @@
+apps/api/src/database/seed-data.ts
+  h_72b468a2b9f972 12,14,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "8fdd39d1b2ae88cef730a67d50a3eb2d77f17b96",
+  "prompts": {},
+  "humans": {
+    "h_72b468a2b9f972": {
+      "author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}

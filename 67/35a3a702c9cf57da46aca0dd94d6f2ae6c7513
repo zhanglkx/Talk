@@ -1,0 +1,26 @@
+apps/api/src/modules/expense-reports/applicant-identity.ts
+  h_72b468a2b9f972 1-2,7-8,10-11,14
+apps/api/src/modules/auth/auth.guard.ts
+  h_72b468a2b9f972 9-11,22-23,27-33
+apps/api/src/modules/auth/auth.controller.ts
+  h_72b468a2b9f972 1,4,11
+apps/api/src/modules/auth/public.decorator.ts
+  h_72b468a2b9f972 1-5
+apps/api/src/modules/expense-reports/expense-reports.module.ts
+  h_72b468a2b9f972 15
+apps/api/src/common/request-context.ts
+  h_72b468a2b9f972 1,4-5
+apps/api/src/modules/auth/auth.module.ts
+  h_72b468a2b9f972 7-8,22-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "6735a3a702c9cf57da46aca0dd94d6f2ae6c7513",
+  "prompts": {},
+  "humans": {
+    "h_72b468a2b9f972": {
+      "author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}

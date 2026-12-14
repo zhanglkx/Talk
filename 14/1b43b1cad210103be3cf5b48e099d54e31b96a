@@ -1,0 +1,27 @@
+apps/web/test/auth.spec.ts
+  s_eba2860bd8e85f::t_9db1fb541133f0 1-45
+apps/web/src/api/auth/index.ts
+  s_eba2860bd8e85f::t_9db1fb541133f0 1-19
+apps/web/src/generated/openapi.ts
+  s_eba2860bd8e85f::t_9db1fb541133f0 144-159,958-978
+apps/web/src/api/auth/types.ts
+  s_eba2860bd8e85f::t_9db1fb541133f0 1-4
+apps/web/src/api/index.ts
+  s_eba2860bd8e85f::t_9db1fb541133f0 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "141b43b1cad210103be3cf5b48e099d54e31b96a",
+  "prompts": {},
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}
