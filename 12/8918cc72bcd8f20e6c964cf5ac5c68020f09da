@@ -1,0 +1,22 @@
+docs/plan/W02-报销单草稿.md
+  s_e5a1a04a89d9ca::t_421493ff47b520 262,276-288
+  s_e5a1a04a89d9ca::t_36781818cf03be 244-261,263
+  s_e5a1a04a89d9ca::t_e0422af7f6006f 264-275,289
+  s_e5a1a04a89d9ca::t_ca8cea4277b6fc 290-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.52-trip",
+  "base_commit_sha": "128918cc72bcd8f20e6c964cf5ac5c68020f09da",
+  "prompts": {},
+  "sessions": {
+    "s_e5a1a04a89d9ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-f62b-7272-8c63-55d2486ee3ad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
