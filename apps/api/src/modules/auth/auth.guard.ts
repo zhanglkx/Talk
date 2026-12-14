@@ -24,6 +24,7 @@ export class AuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthRequest>()
     const token = request.headers.authorization?.match(/^Bearer +([^\s,]+)$/i)?.[1]
     // 同名请求头可能被合并或只保留第一条，拒绝身份不明确的请求。
+    // 判断同一个 HTTP 请求中，是否传了多个 Authorization 请求头。
     if (!token || (request.headersDistinct?.authorization?.length ?? 0) > 1) {
       throw new UnauthorizedException('请重新登录')
     }
