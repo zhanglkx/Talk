@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
-import { Alert, App, Button, Card, Col, Flex, Form, Input, Row, Select } from 'antd'
+import { Alert, App, Button, Card, Col, DatePicker, Flex, Form, Input, Row, Select } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import 'dayjs/locale/zh-cn'
 import { useLocation, useNavigate } from 'react-router'
 import { ApiError, type ExpenseReportDetail } from '@/api/index.ts'
 import { useExpenseTypes } from '@/features/expense-types/hooks.ts'
@@ -26,6 +28,8 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
   const navigate = useNavigate()
   const { search } = useLocation()
   const dateRange = expenseDateRange()
+  const today = dayjs(dateRange.max)
+  const earliest = dayjs(dateRange.min)
   const choices = types.data ?? []
   const cancelPath = original ? `/expense-reports/${original.id}` : '/expense-reports'
 
@@ -144,8 +148,21 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
                         </Form.Item>
                       </Col>
                       <Col xs={24} md={8}>
-                        <Form.Item name={[name, 'incurredOn']} label="费用发生日期" required>
-                          <Input type="date" min={dateRange.min} max={dateRange.max} />
+                        <Form.Item
+                          name={[name, 'incurredOn']}
+                          label="费用发生日期"
+                          required
+                          getValueProps={(value?: string) => ({
+                            value: value ? dayjs(value) : null,
+                          })}
+                          normalize={(date: Dayjs | null) => date?.format('YYYY-MM-DD')}
+                        >
+                          <DatePicker
+                            style={{ width: '100%' }}
+                            placeholder="选择日期"
+                            minDate={earliest}
+                            maxDate={today}
+                          />
                         </Form.Item>
                       </Col>
                     </Row>
