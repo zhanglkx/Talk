@@ -1,0 +1,254 @@
+import { randomBytes, randomUUIDv7 } from 'node:crypto'
+import type { INestApplication } from '@nestjs/common'
+import { Test } from '@nestjs/testing'
+import { getDataSourceToken } from '@nestjs/typeorm'
+import request from 'supertest'
+import type { App } from 'supertest/types.js'
+import { DataSource, In, type QueryRunner } from 'typeorm'
+import { readTestDatabaseConnection } from '@/config/test-database.js'
+import { configureApp } from '@/configure-app.js'
+import { CreateExpenseTypes1793351626145 } from '@/database/migrations/1793351626145-CreateExpenseTypes.js'
+import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
+import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
+import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { demoEmployees } from '@/database/seed-data.js'
+import { seedDepartments } from '@/database/seed-departments.js'
+import { seedEmployees } from '@/database/seed-employees.js'
+import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
+import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
+import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+
+describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
+  const path = '/api/v1/expense-reports'
+  const schema = `w03_drafts_${randomUUIDv7().replaceAll('-', '')}`
+  // 旧单的申请人取自 W02 历史数据，不能跟着当前种子员工的 ID 一起变。
+  const legacyApplicantId = '019aaf98-f000-7000-8000-000000000001'
+  const legacyReportId = randomUUIDv7()
+  const legacyItemId = randomUUIDv7()
+  const expenseTypeId = randomUUIDv7()
+  const incurredOn = new Date().toISOString().slice(0, 10)
+  const created: string[] = []
+  let db: DataSource
+  let app: INestApplication<App>
+  let first: request.Agent
+  let second: request.Agent
+  let schemaCreated = false
+
+  async function prepareLegacyDraft(runner: QueryRunner) {
+    await new CreateExpenseTypes1793351626145().up(runner)
+    await new NameExpenseTypesPrimaryKey1793353278841().up(runner)
+    await new CreateExpenseReports1795613331721().up(runner)
+    await runner.query("INSERT INTO expense_types (id, name) VALUES ($1, '交通')", [expenseTypeId])
+    await runner.query(
+      `INSERT INTO expense_reports (id, applicant_id, reason, total_cents, created_at)
+       VALUES ($1, $2, '历史车费', 100, now() - interval '1 day')`,
+      [legacyReportId, legacyApplicantId],
+    )
+    await runner.query(
+      `INSERT INTO expense_report_items
+         (id, report_id, expense_type_id, amount_cents, incurred_on, description, position)
+       VALUES ($1, $2, $3, 100, $4, '原始明细', 1)`,
+      [legacyItemId, legacyReportId, expenseTypeId, incurredOn],
+    )
+  }
+
+  async function login(uid: string, password: string) {
+    const server = app.getHttpServer()
+    const response = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ uid, password })
+      .expect(200)
+    const token: unknown = response.body.data
+    if (typeof token !== 'string' || !token) throw new Error('登录成功响应缺少凭证')
+    return request.agent(server).set('Authorization', `Bearer ${token}`)
+  }
+
+  beforeAll(async () => {
+    if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
+    // 为真实登录和草稿事务指定同一个独立 schema，不触碰已有演示员工和单据。
+    db = new DataSource({
+      type: 'postgres',
+      ...readTestDatabaseConnection(process.env),
+      entities: [
+        DepartmentEntity,
+        EmployeeEntity,
+        ExpenseTypeEntity,
+        ExpenseReportEntity,
+        ExpenseReportItemEntity,
+      ],
+      schema,
+      synchronize: false,
+    })
+    await db.initialize()
+    const password = randomBytes(24).toString('base64url')
+    await db.transaction(async (manager) => {
+      const runner = manager.queryRunner
+      if (!runner) throw new Error('准备测试数据需要事务连接')
+      await runner.createSchema(schema)
+      // 历史迁移的原生 SQL 没写 schema，限制它只在本事务创建的空间内执行。
+      await runner.query(`SET LOCAL search_path TO "${schema}"`)
+      expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
+      await prepareLegacyDraft(runner)
+      await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await seedDepartments(manager.getRepository(DepartmentEntity))
+      await seedEmployees(manager.getRepository(EmployeeEntity), password)
+    })
+    schemaCreated = true
+
+    const { AppModule } = await import('@/app.module.js')
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(getDataSourceToken())
+      .useValue(db)
+      .compile()
+    app = moduleRef.createNestApplication({ logger: false })
+    configureApp(app)
+    await app.init()
+    first = await login(demoEmployees.alice.uid, password)
+    second = await login(demoEmployees.bob.uid, password)
+  }, 30_000)
+
+  afterEach(async () => {
+    if (created.length) await db.manager.delete(ExpenseReportEntity, { id: In(created.splice(0)) })
+  })
+
+  afterAll(async () => {
+    try {
+      if (schemaCreated) await db.query(`DROP SCHEMA "${schema}" CASCADE`)
+    } finally {
+      await app?.close()
+      if (db?.isInitialized) await db.destroy()
+    }
+  })
+
+  function form(reason: string, amountCents: number, id?: string) {
+    return { reason, items: [{ id, expenseTypeId, amountCents, incurredOn }] }
+  }
+
+  async function create(client: request.Agent, reason: string) {
+    const response = await client.post(path).send(form(reason, 200)).expect(201)
+    const draft = response.body.data as { id: string; items: { id: string }[] }
+    created.push(draft.id)
+    return draft
+  }
+
+  async function expectList(
+    client: request.Agent,
+    expectedIds: string[],
+    total = expectedIds.length,
+    query: { page?: number; pageSize?: number; keyword?: string } = {},
+  ) {
+    const { body } = await client.get(path).query(query).expect(200)
+    expect(body.data.total).toBe(total)
+    expect(body.data.items.map((row: { id: string }) => row.id)).toEqual(expectedIds)
+  }
+
+  async function snapshot(id: string) {
+    return {
+      report: await db.manager.findOneByOrFail(ExpenseReportEntity, { id }),
+      items: await db.manager.find(ExpenseReportItemEntity, {
+        where: { reportId: id },
+        order: { position: 'ASC' },
+      }),
+    }
+  }
+
+  async function expectHidden(client: request.Agent, id: string) {
+    const url = `${path}/${id}`
+    const read = await client.get(url).expect(404)
+    const edit = await client.post(`${url}/update`).send(form('尝试修改', 999)).expect(404)
+    for (const response of [read, edit]) {
+      expect(response.body).toStrictEqual({
+        code: 40402,
+        message: '草稿不存在',
+        requestId: response.get('X-Request-Id'),
+      })
+    }
+  }
+
+  it('甲能读回 W02 旧单和原明细，乙查不到也不能修改', async () => {
+    await expectList(first, [legacyReportId])
+    await expectList(second, [])
+    const { body } = await first.get(`${path}/${legacyReportId}`).expect(200)
+    expect(body.data).toMatchObject({
+      id: legacyReportId,
+      reason: '历史车费',
+      totalCents: 100,
+      items: [
+        {
+          id: legacyItemId,
+          amountCents: 100,
+          description: '原始明细',
+          incurredOn,
+          expenseType: { id: expenseTypeId },
+        },
+      ],
+    })
+    const before = await snapshot(legacyReportId)
+    expect(before.report.applicantId).toBe(legacyApplicantId)
+    await expectHidden(second, legacyReportId)
+    expect(await snapshot(legacyReportId)).toStrictEqual(before)
+  })
+
+  it('新建时保存本人主键，列表、分页和搜索只统计本人草稿', async () => {
+    const a = await create(first, '甲的车费')
+    const b = await create(second, '乙的车费')
+    expect((await snapshot(a.id)).report.applicantId).toBe(demoEmployees.alice.id)
+    expect((await snapshot(b.id)).report.applicantId).toBe(demoEmployees.bob.id)
+    await expectList(first, [a.id, legacyReportId])
+    await expectList(second, [b.id])
+    await expectList(first, [a.id], 2, { pageSize: 1, page: 1, keyword: '车费' })
+    await expectList(first, [legacyReportId], 2, { pageSize: 1, page: 2, keyword: '车费' })
+    await expectList(second, [b.id], 1, { pageSize: 1, keyword: '车费' })
+    await expectList(second, [], 1, { pageSize: 1, page: 2, keyword: '车费' })
+    await expectList(first, [a.id], 1, { keyword: '甲的' })
+    await expectList(first, [], 0, { keyword: '乙的' })
+    await expectList(second, [], 0, { keyword: '历史' })
+  })
+
+  it('乙编辑自己的草稿时不能使用甲的明细 ID，拒绝后两张单据均保持原样', async () => {
+    const a = await create(first, '甲的草稿')
+    const b = await create(second, '乙的草稿')
+    const beforeA = await snapshot(a.id)
+    const beforeB = await snapshot(b.id)
+    const response = await second
+      .post(`${path}/${b.id}/update`)
+      .send(form('引用另一人的明细', 999, a.items[0].id))
+      .expect(400)
+    expect(response.body).toMatchObject({
+      code: 400,
+      fieldErrors: [{ path: ['items', 0, 'id'], message: expect.any(String) }],
+    })
+    expect(await snapshot(a.id)).toStrictEqual(beforeA)
+    expect(await snapshot(b.id)).toStrictEqual(beforeB)
+  })
+
+  it.each(['甲', '乙'])(
+    '员工%s可编辑本人草稿并读回，另一人读写该单与不存在的单据均返回相同的 404',
+    async (name) => {
+      const [owner, other] = name === '甲' ? [first, second] : [second, first]
+      const draft = await create(owner, '编辑前')
+      const url = `${path}/${draft.id}`
+      const itemId = draft.items[0].id
+      const read = await owner.get(url).expect(200)
+      expect(read.body.data).toStrictEqual(draft)
+      const saved = await owner
+        .post(`${url}/update`)
+        .send(form('编辑后', 350, itemId))
+        .expect(200)
+      const detail = await owner.get(url).expect(200)
+      expect(detail.body.data).toStrictEqual(saved.body.data)
+      expect(detail.body.data).toMatchObject({
+        id: draft.id,
+        reason: '编辑后',
+        totalCents: 350,
+        items: [{ id: itemId, amountCents: 350 }],
+      })
+      const before = await snapshot(draft.id)
+      await expectHidden(other, draft.id)
+      await expectHidden(other, randomUUIDv7())
+      expect(await snapshot(draft.id)).toStrictEqual(before)
+    },
+  )
+})
