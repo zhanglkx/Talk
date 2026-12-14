@@ -1,0 +1,19 @@
+docs/plan/W03-登录与鉴权.md
+  s_eba2860bd8e85f::t_2dd9cf30630fe1 352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "c9106bab11ac096388b9e5a653ff36b8e286b6c9",
+  "prompts": {},
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}
