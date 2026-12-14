@@ -1,6 +1,5 @@
 import type { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import type { EmployeeEntity } from '@/modules/organization/employee.entity.js'
-import { FIXED_APPLICANT_ID } from '@/modules/expense-reports/applicant-identity.js'
 
 // 部门名称可能被修改，员工初始化时按固定 ID 关联部门，不依赖名称或数组顺序。
 export const demoDepartments = {
@@ -11,6 +10,9 @@ export const demoDepartments = {
 } as const satisfies Record<string, Pick<DepartmentEntity, 'id' | 'name'>>
 
 type DemoEmployee = Readonly<Omit<EmployeeEntity, 'passwordHash' | 'department'>>
+
+// 登录接入前，开发和测试共用同一位虚构申请人。其他环境缺少身份时由守卫拒绝请求。
+export const FIXED_APPLICANT_ID = '019aaf98-f000-7000-8000-000000000001'
 
 // 从固定工号生成身份，调整名单顺序或修改姓名都不会改变 ID 和登录账号。
 function generateEmployees(departmentId: string, namesByNumber: Record<number, string>) {
