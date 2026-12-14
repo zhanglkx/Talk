@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" fill="none">
+  <defs>
+    <linearGradient id="trace" x1="0" x2="1">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="wing" x1=".1" y1=".7" x2="1" y2=".1">
+      <stop stop-color="#bddeff"/>
+      <stop offset=".56" stop-color="#f6fbff"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".72" y2="1">
+      <stop stop-color="#ecfbff"/>
+      <stop offset="1" stop-color="#709fff"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+  <!-- 纸飞机在星空中留下的航迹 -->
+  <path d="M-25 591C146 538 288 468 276 414C263 357 190 419 233 461C273 502 371 463 443 414" stroke="url(#trace)" stroke-linecap="round" stroke-width="2.8" stroke-dasharray="3 10"/>
+  <g transform="rotate(-8 460 408)">
+    <path d="m337 380 249-52-111 160-42-53-46 26 3-51Z" fill="#13359c" opacity=".4" filter="url(#blur)"/>
+    <path d="m327 364 265-48-178 93Z" fill="url(#wing)"/>
+    <path d="m414 409 178-93-155 107-29 43Z" fill="url(#fold)"/>
+    <path d="m408 466 29-43 29 18Z" fill="#3764c5"/>
+    <path d="m437 423 155-107-85 160Z" fill="url(#wing)"/>
+    <path d="m437 423 155-107-152 110 67 50Z" fill="#fff" opacity=".92"/>
+    <path d="m327 364 265-48-231 65Z" fill="#fff" opacity=".5"/>
+  </g>
+  <path d="m616 307 9-17M640 336l22-4M627 319l26-21" stroke="white" stroke-width="2.5" stroke-linecap="round" opacity=".75"/>
+</svg>
