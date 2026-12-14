@@ -1,0 +1,48 @@
+import {
+  Injectable,
+  UnauthorizedException,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common'
+import { JsonWebTokenError, JwtService } from '@nestjs/jwt'
+import type { Request } from 'express'
+import { z } from 'zod'
+
+type AuthRequest = Request & { employeeId?: string }
+
+// 验签会检查已有的过期时间，这里还要拒绝没有过期时间的凭证。
+const claimsSchema = z.object({
+  sub: z.uuid(),
+  exp: z.int().positive(),
+})
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(private readonly jwtService: JwtService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AuthRequest>()
+    const token = request.headers.authorization?.match(/^Bearer +([^\s,]+)$/i)?.[1]
+    // 同名请求头可能被合并或只保留第一条，拒绝身份不明确的请求。
+    if (!token || (request.headersDistinct?.authorization?.length ?? 0) > 1) {
+      throw new UnauthorizedException('请重新登录')
+    }
+
+    let payload: unknown
+    try {
+      payload = await this.jwtService.verifyAsync(token, { algorithms: ['HS256'] })
+    } catch (error) {
+      // 凭证解析或验签失败时不暴露细节，其他服务异常交给全局过滤器。
+      if (error instanceof JsonWebTokenError || error instanceof SyntaxError) {
+        throw new UnauthorizedException('请重新登录')
+      }
+      throw error
+    }
+
+    const claims = claimsSchema.safeParse(payload)
+    if (!claims.success) throw new UnauthorizedException('请重新登录')
+
+    request.employeeId = claims.data.sub
+    return true
+  }
+}
