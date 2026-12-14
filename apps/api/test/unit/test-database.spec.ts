@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { readDatabaseConnection, validateEnvironment } from '@/config/environment.js'
 
 const testEnv = { NODE_ENV: 'test', DATABASE_URL: 'development-only' }
@@ -12,7 +13,12 @@ describe('测试库连接配置', () => {
     const env = { ...testEnv, TEST_DATABASE_URL: `postgresql://${hostname}/expense_test` }
     const expected = { host, port: 5432, database: 'expense_test' }
     expect(readDatabaseConnection(env)).toMatchObject(expected)
-    expect(validateEnvironment(env).databaseConnection).toEqual(readDatabaseConnection(env))
+    const appConfig = validateEnvironment({
+      ...env,
+      JWT_SECRET: randomBytes(32).toString('hex'),
+      JWT_EXPIRES_IN: '900',
+    })
+    expect(appConfig.databaseConnection).toEqual(readDatabaseConnection(env))
   })
 
   it('保留显式端口并解码认证字段', () => {
