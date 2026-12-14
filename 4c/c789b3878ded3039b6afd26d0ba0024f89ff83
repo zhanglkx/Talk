@@ -1,0 +1,38 @@
+docs/plan/W03-登录与鉴权.md
+  s_eba2860bd8e85f::t_982bae511cfcc6 325-328
+apps/api/src/modules/auth/auth.guard.ts
+  h_72b468a2b9f972 9-11,22-23,27-33
+apps/api/src/common/request-context.ts
+  h_72b468a2b9f972 1,4-5
+apps/api/src/modules/auth/auth.controller.ts
+  h_72b468a2b9f972 1,4,11
+apps/api/src/modules/auth/auth.module.ts
+  h_72b468a2b9f972 7-8,22-26
+apps/api/src/modules/auth/public.decorator.ts
+  h_72b468a2b9f972 1-5
+apps/api/src/modules/expense-reports/applicant-identity.ts
+  h_72b468a2b9f972 1-2,7-8,10-11,14
+apps/api/src/modules/expense-reports/expense-reports.module.ts
+  h_72b468a2b9f972 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "4cc789b3878ded3039b6afd26d0ba0024f89ff83",
+  "prompts": {},
+  "humans": {
+    "h_72b468a2b9f972": {
+      "author": "likezhang <likezhang@trip.com>"
+    }
+  },
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "likezhang <likezhang@trip.com>"
+    }
+  }
+}
