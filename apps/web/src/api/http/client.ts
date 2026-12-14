@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AxiosResponse, Method } from 'axios'
 import { ApiError, normalizeApiError } from '@/api/http/errors.ts'
+import { sessionStore } from '@/auth/session.ts'
 
 export type QueryValue = string | number | boolean | null | undefined
 export type QueryParams = Record<string, QueryValue | readonly QueryValue[]>
@@ -17,14 +18,17 @@ type ApiPath = `/${string}`
 interface HttpClientConfig {
   baseURL?: string
   timeout?: number
+  getAccessToken?: () => string | null
 }
+
+type HttpOptions = RequestOptions & { anonymous?: boolean }
 
 // API 只接受 GET 和 POST，其他方法返回 405（见 .cursor/rules/http-methods.mdc）
 type HttpMethod = Extract<Method, 'GET' | 'POST'>
 
 interface HttpClient {
-  get<T>(path: ApiPath, options?: RequestOptions): Promise<T>
-  post<T>(path: ApiPath, data?: unknown, options?: RequestOptions): Promise<T>
+  get<T>(path: ApiPath, options?: HttpOptions): Promise<T>
+  post<T>(path: ApiPath, data?: unknown, options?: HttpOptions): Promise<T>
 }
 
 // 业务模块共用下面的单例；工厂用于隔离配置，并让契约测试连接本机虚构 HTTP 服务。
@@ -42,9 +46,11 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
     method: HttpMethod,
     path: ApiPath,
     data: unknown,
-    options: RequestOptions = {},
+    options: HttpOptions = {},
   ): Promise<T> {
     try {
+      // 每次发送时再读凭证，避免把登录前的空值或上一人的凭证留在默认请求头里。
+      const token = options.anonymous ? null : config.getAccessToken?.()
       // 逐项传递可覆盖的配置，调用方不能借助 options 更换统一地址或关闭错误检查。
       const response = await transport.request<unknown, AxiosResponse<unknown, unknown>, unknown>({
         method,
@@ -53,7 +59,7 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
         signal: options.signal,
         timeout: options.timeout,
         params: options.params,
-        headers: options.headers,
+        headers: token ? { ...options.headers, Authorization: `Bearer ${token}` } : options.headers,
       })
       // Axios 对 204 返回空字符串，这里统一成 void，避免调用方对空响应做 JSON 解析。
       if (response.status === 204) return undefined as T
@@ -80,4 +86,6 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
   }
 }
 
-export const httpClient = createHttpClient()
+export const httpClient = createHttpClient({
+  getAccessToken: () => sessionStore.getState().accessToken,
+})

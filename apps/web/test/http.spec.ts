@@ -35,6 +35,13 @@ describe('公共 HTTP 请求契约', () => {
     const path = url.pathname.replace(/^\/api\/v1/, '')
 
     if (path === '/health') return success(response, { status: 'ok' })
+    if (path === '/identity') {
+      const auth = request.headers.authorization
+      if (!auth) return success(response, 'anonymous')
+      if (auth === 'Bearer test-first') return success(response, 'first')
+      if (auth === 'Bearer test-second') return success(response, 'second')
+      return success(response, 'unexpected')
+    }
     if (path === '/expense-types') return success(response, [{ name: '差旅' }])
     if (path === '/null-data') return success(response, null)
     if (path === '/missing-data') return json(response, 200, { requestId: 'test-request-id' })
@@ -160,6 +167,19 @@ describe('公共 HTTP 请求契约', () => {
 
   it('健康检查只返回成功响应中的业务数据', async () => {
     await expect(client.get('/health')).resolves.toEqual({ status: 'ok' })
+  })
+
+  it('每次请求使用当前凭证，匿名请求不带凭证，清空后不再发送旧值', async () => {
+    let token: string | null = null
+    const api = createHttpClient({ baseURL, getAccessToken: () => token })
+    await expect(api.get('/identity')).resolves.toBe('anonymous')
+    token = 'test-first'
+    await expect(api.get('/identity')).resolves.toBe('first')
+    await expect(api.post('/identity', {}, { anonymous: true })).resolves.toBe('anonymous')
+    token = 'test-second'
+    await expect(api.post('/identity', {})).resolves.toBe('second')
+    token = null
+    await expect(api.get('/identity')).resolves.toBe('anonymous')
   })
 
   it('类型列表解包后仍是数组', async () => {
