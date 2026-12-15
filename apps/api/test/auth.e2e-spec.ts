@@ -56,6 +56,17 @@ describe('登录接口签发短期 JWT', () => {
     await app?.close()
   })
 
+  it('登录时由客户端指定 sessionId 返回 400，不发凭证', async () => {
+    const response = await request(app.getHttpServer())
+      .post(path)
+      .send({ uid: first.uid, password, sessionId: randomUUIDv7() })
+      .expect(400)
+
+    // 只判断字段是否存在，避免断言失败时打印凭证。
+    expect(Object.hasOwn(response.body, 'data')).toBe(false)
+    expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+  })
+
   it('签发凭证异常时，响应和错误日志均不包含密码、哈希或凭证', async () => {
     const token = randomBytes(24).toString('base64url')
     const cause = Object.assign(new Error(password), {
@@ -71,6 +82,7 @@ describe('登录接口签发短期 JWT', () => {
         .expect(500)
       const requestId = response.get('X-Request-Id')
       expect(requestId).toMatch(/\S/)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
       // 比较白名单中的完整结构，只输出判断结果，防止回归时测试自身打印敏感信息。
       expect(isDeepStrictEqual(log.mock.calls, [[{ requestId, error: 'internal' }]])).toBe(true)
       expect(
@@ -116,6 +128,7 @@ describe('登录接口签发短期 JWT', () => {
       .send({ uid, password: input })
       .expect(401)
 
+    expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
     expect(Object.keys(response.body).sort()).toEqual(['code', 'message', 'requestId'])
     expect(response.body.code).toBe(401)
     expect(response.body.message).toBe('账号或密码错误')
