@@ -1,5 +1,6 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
-import type { INestApplication } from '@nestjs/common'
+import { isDeepStrictEqual } from 'node:util'
+import { Logger, type INestApplication } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
@@ -53,6 +54,35 @@ describe('登录接口签发短期 JWT', () => {
 
   afterAll(async () => {
     await app?.close()
+  })
+
+  it('签发凭证异常时，响应和错误日志均不包含密码、哈希或凭证', async () => {
+    const token = randomBytes(24).toString('base64url')
+    const cause = Object.assign(new Error(password), {
+      passwordHash: await hashPassword(password),
+      token,
+    })
+    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
+    try {
+      vi.spyOn(app.get(JwtService), 'signAsync').mockRejectedValueOnce(cause)
+      const response = await request(app.getHttpServer())
+        .post(path)
+        .send({ uid: first.uid, password })
+        .expect(500)
+      const requestId = response.get('X-Request-Id')
+      expect(requestId).toMatch(/\S/)
+      // 比较白名单中的完整结构，只输出判断结果，防止回归时测试自身打印敏感信息。
+      expect(isDeepStrictEqual(log.mock.calls, [[{ requestId, error: 'internal' }]])).toBe(true)
+      expect(
+        isDeepStrictEqual(response.body, {
+          code: 500,
+          message: 'Internal server error',
+          requestId,
+        }),
+      ).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 
   it.each([
