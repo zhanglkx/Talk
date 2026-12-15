@@ -1,0 +1,19 @@
+apps/web/src/features/expense-reports/ExpenseReportForm.tsx
+  s_eba2860bd8e85f::t_c59ecc49f863eb 33-34,167-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "f09d43f01c58106a94b2157a0e3d195e1ee7ee77",
+  "prompts": {},
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
