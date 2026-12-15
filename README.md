@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-已完成报销类型管理、草稿列表、详情、新建与编辑。W03 正在接入登录与鉴权，开发和测试环境暂用固定的虚构申请人。当前版本只用于本地学习。
+已接入员工登录、报销类型管理和草稿的新建、列表、详情与编辑。每位员工只能查看和编辑自己的草稿。登录凭证只保存在当前页面的内存里，刷新或过期后需要重新登录。当前版本只用于本地学习。
 
 上一版个人账本已归档为 tag `v1-backend-first`。本项目从 2026-10-27 重新开始，进度见学习计划。
 
@@ -14,7 +14,8 @@
 
 - [产品需求](docs/PRD.md)：角色、报销单流程、业务规则和范围
 - [13 周学习计划](docs/plan/README.md)：方法、技术栈与引入时机、周路线、企业级清单、进度
-- [本周迭代 W03 登录与鉴权](docs/plan/W03-登录与鉴权.md)
+- [已完成 W03 登录与鉴权](docs/plan/W03-登录与鉴权.md)
+- [当前迭代 W04 双 Token 与角色权限](docs/plan/W04-双Token与角色权限.md)
 - [从「保存草稿」读懂后端](docs/代码导读.md)
 - [模板与 Review 清单](docs/plan/templates.md)
 - [架构决策记录](docs/adr/README.md)
@@ -49,4 +50,23 @@
    pnpm dev
    ```
 
-4. 打开报销类型页面。顶栏应显示「API 已连接」，空库应显示「暂无数据」。 [报销类型](http://localhost:5173/expense-types)
+4. 打开[登录页](http://localhost:5173/login)。登录后进入报销单列表，顶栏应显示「API 已连接」。新建的开发库没有员工，迁移只创建表结构。需要演示账号时，按下方步骤单独启动验收环境。
+
+### 用两名演示员工验收登录
+
+演示数据只写入本机专用库 `expense_test`。`pnpm dev` 会把 API 设为开发模式。验收时使用下面的 API 启动方式，避免两个 API 同时占用同一个端口。
+
+1. 准备好本机的 `expense_test`，在同一终端设置指向它的 `TEST_DATABASE_URL`。首次使用时运行下面两条命令。初始化时按提示输入演示密码，输入不会回显。重复初始化只补缺失员工，保留已有员工的密码和启用状态。
+
+   ```sh
+   NODE_ENV=test pnpm --filter @xinghe/api run migration:run
+   pnpm --filter @xinghe/api run seed:test
+   ```
+
+2. 在该终端设置临时的 `JWT_SECRET` 和 `JWT_EXPIRES_IN`，要求同上。测试模式不加载开发配置文件。启动 API。
+
+   ```sh
+   NODE_ENV=test pnpm --filter @xinghe/api start
+   ```
+
+3. 另开终端运行 `pnpm --filter @xinghe/web dev`。从[演示员工名单](apps/api/src/database/seed-data.ts)取前两名员工的 `uid` 作为登录账号，使用各自初始化时设置的密码。用第一人新建一张草稿，点右上角「退出登录」，再用第二人登录。第二人的列表和搜索结果都不应出现第一人的草稿。
