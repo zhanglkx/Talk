@@ -30,6 +30,8 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
   const dateRange = expenseDateRange()
   const today = dayjs(dateRange.max)
   const earliest = dayjs(dateRange.min)
+  // 日历自带的「今天」取设备日期，跨时区时改用报销制度规定的北京日期。
+  const sameDay = today.isSame(dayjs(), 'day')
   const choices = types.data ?? []
   const cancelPath = original ? `/expense-reports/${original.id}` : '/expense-reports'
 
@@ -162,6 +164,10 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
                             placeholder="选择日期"
                             minDate={earliest}
                             maxDate={today}
+                            showNow={sameDay}
+                            presets={
+                              sameDay ? undefined : [{ label: '北京时间今天', value: today }]
+                            }
                           />
                         </Form.Item>
                       </Col>
