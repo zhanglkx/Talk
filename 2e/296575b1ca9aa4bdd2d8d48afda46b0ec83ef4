@@ -1,0 +1,23 @@
+apps/web/src/pages/ExpenseReportsPage.tsx
+  s_eba2860bd8e85f::t_907f28ba9fc30e 3,5,11-12,16,42
+apps/web/test/expense-report-filters.spec.ts
+  s_eba2860bd8e85f::t_907f28ba9fc30e 1-28
+apps/web/src/features/expense-reports/list-filters.ts
+  s_eba2860bd8e85f::t_907f28ba9fc30e 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "2e296575b1ca9aa4bdd2d8d48afda46b0ec83ef4",
+  "prompts": {},
+  "sessions": {
+    "s_eba2860bd8e85f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2731d-a9e1-7ac3-a6ca-e8f9a6ea9f55",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
