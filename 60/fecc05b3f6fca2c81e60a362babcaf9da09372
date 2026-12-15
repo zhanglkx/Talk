@@ -1,0 +1,26 @@
+apps/api/test/auth.e2e-spec.ts
+  s_76d453a05d1d65::t_738e690f5f1f63 59-69,85,131
+docs/plan/README.md
+  s_76d453a05d1d65::t_03162156d0759d 4,192
+docs/plan/W04-双Token与角色权限.md
+  s_76d453a05d1d65::t_03162156d0759d 4,161-169,173-176,206-215
+  s_76d453a05d1d65::t_e4a9c511abfe8a 3,59,95,171,216-222
+  s_76d453a05d1d65::t_bb12469c8b8ebd 34,38-58,60-79,81-94,96-99
+  s_76d453a05d1d65::t_18c8fecba989d1 200-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "60fecc05b3f6fca2c81e60a362babcaf9da09372",
+  "prompts": {},
+  "sessions": {
+    "s_76d453a05d1d65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2725d-75ff-7f80-a794-cdec16956e61",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
