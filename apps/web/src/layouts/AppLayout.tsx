@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { Button, Flex, Layout, Menu, Typography, theme } from 'antd'
 import { Link, Outlet, useMatch } from 'react-router'
 import { getSession } from '@/auth/session.ts'
+import { createReportFilters } from '@/features/expense-reports/list-filters.ts'
 import ApiStatus from '@/layouts/ApiStatus.tsx'
 import { createQueryClient } from '@/query-client.ts'
 
@@ -16,6 +17,7 @@ const menuItems = [
 export default function AppLayout() {
   // 每次登录使用独立的缓存。旧保存操作即使晚结束，也只能刷新它原来的缓存。
   const [client] = useState(createQueryClient)
+  const [reportFilters] = useState(createReportFilters)
   useEffect(() => () => client.clear(), [client])
   const { token } = theme.useToken()
   // 选中项跟随路由，直接访问、刷新和浏览器前进后退时也能保持一致
@@ -65,7 +67,7 @@ export default function AppLayout() {
           }}
         >
           <QueryClientProvider client={client}>
-            <Outlet />
+            <Outlet context={reportFilters} />
           </QueryClientProvider>
         </Content>
       </Layout>

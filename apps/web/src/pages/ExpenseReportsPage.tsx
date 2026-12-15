@@ -1,27 +1,19 @@
 import { Button, Flex, Input, Typography } from 'antd'
 import type { FormEvent } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router'
 import ExpenseReportList from '@/features/expense-reports/ExpenseReportList.tsx'
+import type { createReportFilters } from '@/features/expense-reports/list-filters.ts'
 
 export default function ExpenseReportsPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
-  const keyword = params.get('keyword')?.trim() ?? ''
-  const requestedPage = Number(params.get('page'))
+  const filters = useOutletContext<ReturnType<typeof createReportFilters>>()
+  const { page, keyword } = filters.read(params)
   const pageSize = 10
-  const page =
-    Number.isSafeInteger(requestedPage) &&
-    requestedPage >= 1 &&
-    Number.isSafeInteger((requestedPage - 1) * pageSize)
-      ? requestedPage
-      : 1
 
   function showPage(nextPage: number, nextKeyword: string) {
-    const nextParams = new URLSearchParams()
-    if (nextKeyword) nextParams.set('keyword', nextKeyword)
-    if (nextPage > 1) nextParams.set('page', String(nextPage))
-    setParams(nextParams)
+    setParams(filters.save(nextPage, nextKeyword))
   }
 
   function search(event: FormEvent<HTMLFormElement>) {
@@ -47,6 +39,7 @@ export default function ExpenseReportsPage() {
         <Flex gap="small" wrap>
           <Input
             name="keyword"
+            autoComplete="off"
             aria-label="搜索事由"
             placeholder="搜索事由"
             defaultValue={keyword}
