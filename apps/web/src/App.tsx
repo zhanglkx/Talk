@@ -14,22 +14,24 @@ const ExpenseReportFormPage = lazy(() => import('@/pages/ExpenseReportFormPage.t
 const ExpenseTypesPage = lazy(() => import('@/pages/ExpenseTypesPage.tsx'))
 
 export default function App() {
-  const loggedIn = useStore(sessionStore, (state) => state.accessToken !== null)
+  const { active, expired } = useStore(sessionStore)
   // Ant Design 组件默认是英文（例如空状态显示 No data），在最外层统一切成中文。
   // AntdApp 给页面提供 message 等提示的实例，组件里用 App.useApp() 取：静态方法读不到 ConfigProvider 的配置。
   // component={false}：不额外包一层 div，不影响现有布局
   return (
     <ConfigProvider locale={zhCN}>
-      <AntdApp component={false}>
+      <AntdApp key={active?.id ?? (expired ? 'expired' : 'login')} component={false}>
         <Routes>
           <Route
             path="/login"
-            element={loggedIn ? <Navigate to="/expense-reports" replace /> : <LoginPage />}
+            element={
+              active ? <Navigate to="/expense-reports" replace /> : <LoginPage expired={expired} />
+            }
           />
           <Route
             path="/"
             element={
-              loggedIn ? (
+              active ? (
                 <Suspense fallback={<Spin fullscreen tip="正在加载…" />}>
                   <AppLayout />
                 </Suspense>

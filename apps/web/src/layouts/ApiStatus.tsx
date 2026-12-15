@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Badge } from 'antd'
-import { healthApi } from '@/api/index.ts'
+import { ApiError, healthApi, isRequestCanceled } from '@/api/index.ts'
 
 type ConnectionStatus = 'checking' | 'online' | 'offline'
 
@@ -21,9 +21,11 @@ export default function ApiStatus() {
       try {
         const health = await healthApi.get({ signal: controller.signal })
         if (!controller.signal.aborted) setStatus(health.status === 'ok' ? 'online' : 'offline')
-      } catch {
-        // 组件卸载时会主动取消请求，这不代表 API 不可用
-        if (!controller.signal.aborted) setStatus('offline')
+      } catch (error) {
+        // 401 会回到登录页，退出或卸载会取消请求。这两种情况都不表示服务离线。
+        if (controller.signal.aborted || isRequestCanceled(error)) return
+        if (error instanceof ApiError && error.status === 401) return
+        setStatus('offline')
       }
     }
 

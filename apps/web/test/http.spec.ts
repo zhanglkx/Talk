@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHttpClient } from '@/api/http/client.ts'
 import { ApiError, isRequestCanceled } from '@/api/index.ts'
+import { getSession, sessionStore, startSession } from '@/auth/session.ts'
 
 interface EchoResponse {
   method: string
@@ -35,6 +36,8 @@ describe('公共 HTTP 请求契约', () => {
     const path = url.pathname.replace(/^\/api\/v1/, '')
 
     if (path === '/health') return success(response, { status: 'ok' })
+    if (path === '/unauthorized') return json(response, 401, { message: '请先登录' })
+    if (path === '/forbidden') return json(response, 403, { message: '没有操作权限' })
     if (path === '/identity') {
       const auth = request.headers.authorization
       if (!auth) return success(response, 'anonymous')
@@ -147,12 +150,13 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   beforeEach(() => {
-    client = createHttpClient({ baseURL, timeout: 2000 })
+    client = createHttpClient({ baseURL, timeout: 2000, getSession })
     writeFailureCount = 0
   })
 
   afterEach(() => {
     onSlowRequest = undefined
+    getSession()?.end('logout')
   })
 
   afterAll(async () => {
@@ -170,16 +174,57 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('每次请求使用当前凭证，匿名请求不带凭证，清空后不再发送旧值', async () => {
-    let token: string | null = null
-    const api = createHttpClient({ baseURL, getAccessToken: () => token })
-    await expect(api.get('/identity')).resolves.toBe('anonymous')
-    token = 'test-first'
-    await expect(api.get('/identity')).resolves.toBe('first')
-    await expect(api.post('/identity', {}, { anonymous: true })).resolves.toBe('anonymous')
-    token = 'test-second'
-    await expect(api.post('/identity', {})).resolves.toBe('second')
-    token = null
-    await expect(api.get('/identity')).resolves.toBe('anonymous')
+    await expect(client.get('/identity')).resolves.toBe('anonymous')
+    startSession('test-first')
+    await expect(client.get('/identity')).resolves.toBe('first')
+    await expect(client.post('/identity', {}, { anonymous: true })).resolves.toBe('anonymous')
+    startSession('test-second')
+    await expect(client.post('/identity', {})).resolves.toBe('second')
+    getSession()?.end('logout')
+    await expect(client.get('/identity')).resolves.toBe('anonymous')
+  })
+
+  it('受保护请求返回 401 后清除当前凭证，取消同一次登录中正在保存的草稿', async () => {
+    startSession('test-first')
+    const received = new Promise<void>((resolve) => {
+      onSlowRequest = resolve
+    })
+    const saving = expect(client.post('/slow', {})).rejects.toMatchObject({ kind: 'canceled' })
+    await received
+    await expect(client.get('/unauthorized')).rejects.toMatchObject({ kind: 'http', status: 401 })
+    await saving
+    expect(sessionStore.getState().expired).toBe(true)
+    await expect(client.get('/identity')).resolves.toBe('anonymous')
+  })
+
+  it('登录接口的 401 和其他接口的 403、503 或断网都不会结束当前登录', async () => {
+    startSession('test-first')
+    await expect(client.post('/unauthorized', {}, { anonymous: true })).rejects.toMatchObject({
+      status: 401,
+    })
+    await expect(client.get('/forbidden')).rejects.toMatchObject({ status: 403 })
+    await expect(client.get('/unavailable')).rejects.toMatchObject({ status: 503 })
+    await expect(client.get('/disconnect')).rejects.toMatchObject({ kind: 'network' })
+    await expect(client.get('/identity')).resolves.toBe('first')
+  })
+
+  it('切换账号取消旧查询，调用方也能独立取消新查询', async () => {
+    startSession('test-first')
+    const controller = new AbortController()
+    const received = new Promise<void>((resolve) => {
+      onSlowRequest = resolve
+    })
+    const old = client.get('/slow', { signal: controller.signal })
+    const canceled = expect(old).rejects.toMatchObject({ kind: 'canceled' })
+    await received
+    startSession('test-second')
+    await canceled
+    expect(controller.signal.aborted).toBe(false)
+    controller.abort()
+    await expect(client.get('/health', { signal: controller.signal })).rejects.toMatchObject({
+      kind: 'canceled',
+    })
+    await expect(client.get('/identity')).resolves.toBe('second')
   })
 
   it('类型列表解包后仍是数组', async () => {

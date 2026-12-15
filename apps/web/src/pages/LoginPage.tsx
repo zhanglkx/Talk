@@ -1,8 +1,7 @@
 import { Button, ConfigProvider, Form, Input } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, authApi, isRequestCanceled, type LoginInput } from '@/api/index.ts'
-import { sessionStore } from '@/auth/session.ts'
+import { startSession } from '@/auth/session.ts'
 import styles from './LoginPage.module.css'
 
 function loginError(error: unknown) {
@@ -14,11 +13,10 @@ function loginError(error: unknown) {
   return '登录失败，请稍后重试'
 }
 
-export default function LoginPage() {
-  const client = useQueryClient()
+export default function LoginPage({ expired }: { expired: boolean }) {
   const pending = useRef<AbortController | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(expired ? '登录已过期，请重新登录' : '')
 
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -32,8 +30,7 @@ export default function LoginPage() {
     try {
       const accessToken = await authApi.login(values, { signal: controller.signal })
       if (controller.signal.aborted) return
-      client.clear()
-      sessionStore.setState({ accessToken })
+      startSession(accessToken)
     } catch (cause) {
       if (!controller.signal.aborted && !isRequestCanceled(cause)) setError(loginError(cause))
     } finally {

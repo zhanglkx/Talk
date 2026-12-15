@@ -1,7 +1,7 @@
 import axios from 'axios'
 import type { AxiosResponse, Method } from 'axios'
 import { ApiError, normalizeApiError } from '@/api/http/errors.ts'
-import { sessionStore } from '@/auth/session.ts'
+import { getSession } from '@/auth/session.ts'
 
 export type QueryValue = string | number | boolean | null | undefined
 export type QueryParams = Record<string, QueryValue | readonly QueryValue[]>
@@ -18,7 +18,7 @@ type ApiPath = `/${string}`
 interface HttpClientConfig {
   baseURL?: string
   timeout?: number
-  getAccessToken?: () => string | null
+  getSession?: typeof getSession
 }
 
 type HttpOptions = RequestOptions & { anonymous?: boolean }
@@ -48,15 +48,21 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
     data: unknown,
     options: HttpOptions = {},
   ): Promise<T> {
+    // 记住发请求时的登录。匿名登录失败由表单处理，不能让它影响当前员工。
+    const session = options.anonymous ? null : config.getSession?.()
     try {
-      // 每次发送时再读凭证，避免把登录前的空值或上一人的凭证留在默认请求头里。
-      const token = options.anonymous ? null : config.getAccessToken?.()
+      const token = session?.accessToken
+      // 页面取消查询或员工退出时都要中止请求，包括没有单独传 signal 的写操作。
+      const signal =
+        session && options.signal
+          ? AbortSignal.any([session.signal, options.signal])
+          : (session?.signal ?? options.signal)
       // 逐项传递可覆盖的配置，调用方不能借助 options 更换统一地址或关闭错误检查。
       const response = await transport.request<unknown, AxiosResponse<unknown, unknown>, unknown>({
         method,
         url: path,
         data,
-        signal: options.signal,
+        signal,
         timeout: options.timeout,
         params: options.params,
         headers: token ? { ...options.headers, Authorization: `Bearer ${token}` } : options.headers,
@@ -76,7 +82,9 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
       }
       return payload.data as T
     } catch (error: unknown) {
-      throw normalizeApiError(error)
+      const failure = normalizeApiError(error)
+      if (failure.status === 401) session?.end('expired')
+      throw failure
     }
   }
 
@@ -86,6 +94,4 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
   }
 }
 
-export const httpClient = createHttpClient({
-  getAccessToken: () => sessionStore.getState().accessToken,
-})
+export const httpClient = createHttpClient({ getSession })

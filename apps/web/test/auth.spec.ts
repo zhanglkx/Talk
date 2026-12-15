@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/api/http/client.ts'
 import { ApiError, authApi } from '@/api/index.ts'
-import { sessionStore } from '@/auth/session.ts'
+import { getSession } from '@/auth/session.ts'
 
 describe('员工登录', () => {
   const input = { uid: '  test-user  ', password: ` ${randomBytes(24).toString('hex')} ` }
@@ -31,7 +31,7 @@ describe('员工登录', () => {
     async (value) => {
       vi.spyOn(httpClient, 'post').mockResolvedValue(value)
       await expect(authApi.login(input)).rejects.toMatchObject({ kind: 'invalid-response' })
-      expect(sessionStore.getState().accessToken).toBeNull()
+      expect(getSession()).toBeNull()
     },
   )
 
@@ -40,6 +40,6 @@ describe('员工登录', () => {
     const post = vi.spyOn(httpClient, 'post').mockRejectedValue(error)
     await expect(authApi.login(input)).rejects.toBe(error)
     expect(post.mock.calls.length).toBe(1)
-    expect(sessionStore.getState().accessToken).toBeNull()
+    expect(getSession()).toBeNull()
   })
 })
