@@ -1,0 +1,28 @@
+apps/api/test/expense-report-ownership.integration-spec.ts
+  s_c83e3a45ee279f::t_baa489d51c4ad5 34,176-178,181-183,186-196
+  s_c83e3a45ee279f::t_1322981fcee583 179-180,184-185
+apps/api/src/modules/auth/dto/refresh.dto.ts
+  s_c83e3a45ee279f::t_bc4cc48e78a558 3
+apps/api/test/auth-service.integration-spec.ts
+  s_c83e3a45ee279f::t_fcc19c7c7c28cc 167-168,176,232-241,249-274
+  s_c83e3a45ee279f::t_1322981fcee583 242-248
+apps/api/src/modules/auth/auth.service.ts
+  s_c83e3a45ee279f::t_ead95c53f5b60d 114
+  s_c83e3a45ee279f::t_bc4cc48e78a558 6,10,18-21,34,46,48-49,51-54,58-60,62-67,69,73-75,78,81,83-84,87-89,91-96,101-104,106,108-111,113,115-158,160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "e1dc0834eda682a3d00acb241e539379ff02c287",
+  "prompts": {},
+  "sessions": {
+    "s_c83e3a45ee279f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27eb2-26c5-7172-a8bb-59172517b19f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
