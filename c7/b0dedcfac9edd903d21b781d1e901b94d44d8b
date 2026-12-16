@@ -1,0 +1,28 @@
+apps/web/vite.config.ts
+  s_cf48f88cdc0a92::t_0787b6ab414191 17-18
+apps/web/test/login-proxy.spec.ts
+  s_cf48f88cdc0a92::t_d8fddb13664537 5,19-20,40,42-43
+  s_cf48f88cdc0a92::t_738f94fbb0d4a0 1,3-4,6-18,21-22,25-39,41,44-48
+  s_cf48f88cdc0a92::t_0787b6ab414191 2,23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "c7b0dedcfac9edd903d21b781d1e901b94d44d8b",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_cf48f88cdc0a92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca0-c0ee-74a1-b0de-f8732f178950",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
