@@ -220,3 +220,15 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - 首次运行时 pnpm 子进程使用 Node 20.11.1，缺少 `styleText`。用 `volta run --node 26.13.0` 指定项目版本后恢复。接口与 Web 测试首次在沙箱内监听本机地址报 EPERM，获准后重新运行通过。
 - 全量回归分别运行 `pnpm --filter @xinghe/api run test`、`pnpm --filter @xinghe/api run test:e2e` 和 `pnpm --filter @xinghe/web run test`，通过 127/127、101/101 和 58/58。接口测试的内部错误和唯一约束日志来自预设的 500 用例。API 类型检查、改动测试文件的 oxlint 和 Prettier、文档本地链接及表格列数检查和 `git diff --check` 通过。
 - 本次保留 W03 登录实现。成功下发刷新凭证、真实数据库约束和回滚、浏览器行为待实现后验证，S2.1 尚未验收。
+
+2026-12-16 **S2.1 登录与守卫复测**。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.e2e.ts test/auth.e2e-spec.ts test/auth-guard.e2e-spec.ts`。首次因沙箱禁止监听本机地址而失败，获准重跑后 16/16 通过，包括客户端指定 `sessionId` 时返回 400 且不下发 Cookie。测试使用模拟数据源。会话实体文件仍为空，刷新凭证实体和两张表的迁移尚未实现，数据库约束与双凭证签发未验证。
+
+2026-12-16 **S2.1 会话实体初审未通过**。在 `apps/api` 运行 `node node_modules/typescript/bin/tsc --noEmit --incremental false -p tsconfig.json` 通过。离线构建 TypeORM 元数据并用 `getSql()` 核对默认查询，外键正确指向 `employees.id`，但 `employee_id` 可空，`employeeId` 映射为对象。两个业务时间被标为软删除列，查询自动添加 `expires_at IS NULL`，会漏掉已设置到期时间的有效会话。创建时间命名也与设计不符。待修正后复验，尚未执行迁移或连库验证。
+
+2026-12-16 **S2.1 会话实体复查未通过**。复跑上述类型检查通过。离线核对 TypeORM 元数据和默认 SQL，命名、员工外键非空约束和到期时间已修正，默认查询不再过滤 `expires_at`。用模拟查询行验证实体映射，未加载员工时 `employeeId` 为 `undefined`，加载后为员工对象，均未得到 UUID 字符串。`revoked_at` 仍映射为非空列。`oxlint --type-aware src/modules/auth/auth-session.entity.ts` 报 1 条未使用导入警告。未执行迁移或连库验证。
+
+2026-12-16 **S2.1 拆分员工 ID 与关联属性后复查未通过**。复跑类型检查通过，oxlint 仍提示未使用的 `DeleteDateColumn`。离线核对 TypeORM 元数据、插入和联表 SQL，模拟查询能读到字符串 ID，但 `emplyee_id` 与外键 `employee` 分成了两列，`revoked_at` 仍不可空。仅在内存中统一列名并允许撤销时间为空后，映射符合设计的 5 列，联表与普通查询读到的员工 ID 一致。未改实体，未执行迁移或连库验证。
+
+2026-12-16 **S2.1 会话实体仍待统一外键列名**。API 类型检查、实体文件的 oxlint 和 Prettier 检查通过，`revoked_at` 已可空。离线对比 TypeORM 的列映射和 `getSql()`，当前 `employeeId` 读写 `employee_id`，联表却使用另一列 `employee`。仅在内存中把关联列名改成 `employee_id` 后，两处复用同一列，映射由 6 列变为 5 列。未执行迁移或连库验证。
+
+2026-12-16 **S2.1 会话实体映射复验通过**。复跑 API 类型检查和实体文件的 oxlint、Prettier 检查通过。离线检查 TypeORM 元数据，当前实体共 5 列，只有 `revoked_at` 可空，唯一的 `employee_id` 指向 `employees.id`。用模拟结果行复验，普通查询可读到 `employeeId`，加载员工后 `employee.id` 与其一致。刷新凭证实体、迁移、应用注册和真实数据库读写待验证，S2.1 仍在进行中。
