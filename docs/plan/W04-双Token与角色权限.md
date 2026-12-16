@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S1.2 设计验收](#s12-设计验收)已通过。当前在 [S2.1 登录](#s21-登录)，建表和双 Token 登录的自动检查已通过，浏览器中的 Cookie 保存情况待确认。
+[S2.1 登录](#s21-登录)验收通过。当前在 [S2.2 刷新](#s22-刷新)，下一步实现刷新凭证轮换。
 
 ## 目标与验收
 
@@ -208,7 +208,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S2.1 登录
 
-2026-12-16 **进行中**。[登录服务](../../apps/api/src/modules/auth/auth.service.ts)已在同一事务内创建会话、签发两份凭证并保存刷新凭证的哈希。事务提交后，[登录接口](../../apps/api/src/modules/auth/auth.controller.ts)通过响应体交付访问凭证，通过 HttpOnly Cookie 交付刷新凭证。续期和服务端退出分别留在 S2.2、S2.3。
+2026-12-16 **验收通过**。[登录服务](../../apps/api/src/modules/auth/auth.service.ts)已在同一事务内创建会话、签发两份凭证并保存刷新凭证的哈希。事务提交后，[登录接口](../../apps/api/src/modules/auth/auth.controller.ts)通过响应体交付访问凭证，通过 HttpOnly Cookie 交付刷新凭证。续期和服务端退出分别留在 S2.2、S2.3。
 
 1. **实体和迁移。** 在[认证模块](../../apps/api/src/modules/auth/)建立 `AuthSessionEntity` 和 `RefreshTokenEntity`，对照[员工实体](../../apps/api/src/modules/organization/employee.entity.ts)检查外键、可空时间和哈希唯一约束。分别核对[迁移扫描](../../apps/api/src/database/create-migration-data-source.ts)与[应用实体注册](../../apps/api/src/modules/organization/organization.module.ts)。
 2. **登录与守卫。** 保留原有密码校验和三种失败提示，验证同一事务创建会话和首份凭证。登录成功后检查响应体、Cookie、签名用途和有效期，确认刷新凭证不能通过业务守卫。
@@ -279,3 +279,13 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-16 **S2.1 登录代码注释复核**。对比本次补注释前后的 5 个 API 文件，移除注释后的源码和 TypeScript 转译出的 JavaScript 均一致。在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware`、`prettier --check` 通过。用 Vitest 复跑认证模块、守卫和 JWT 配置单测，54/54 通过。本次未重跑接口、连库和浏览器验证。
 
 2026-12-16 **S2.1 提交前复测**（`c7b0ded`、`d449352`、`e12e42a`）。pnpm 子进程最初使用 Node 20.11.1，缺少 `styleText`。临时指定项目版本 26.13.0 后，`pnpm test` 通过 API 单测 139/139、Web 测试 59/59，`pnpm --filter @xinghe/api run test:e2e` 通过 104/104。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts`，本机 `expense_test` 集成测试通过 96/96。两端类型检查、Lint 和改动源码的格式检查均通过。浏览器保存 Cookie 的行为仍待确认，保留在 S2.1。
+
+2026-12-16 **S2.1 Chrome 登录后 Cookie 验收通过**。按作者委托，在独立的 Google Chrome 159 无头窗口中打开本机 Vite 登录页，用 `expense_test` 临时员工提交表单。登录和报销单列表均返回 200，页面显示「API 已连接」。
+
+- 通过 Chrome DevTools 协议检查浏览器存储。登录前无刷新凭证，登录后仅保存一份 `refresh_token`，限当前主机 `localhost`，路径为 `/api/v1/auth`，启用 `HttpOnly`、`SameSite=Strict`。本机 HTTP 下 `Secure` 关闭，生产 HTTPS 未验证。
+- 响应体的 `data` 仅含 15 分钟的访问凭证。刷新凭证有效期 7 天，哈希和到期时间与数据库一致，浏览器记录的到期时间与凭证相差不到 1 秒。切到匹配路径后页面脚本仍读不到该 Cookie，实际报销单列表请求也没有携带它。
+- 刷新页面后同一份 Cookie 仍在，页面回到登录页。自动恢复登录留到 S3.1。验收后已清理临时员工、会话和刷新凭证，员工仍为 50 人，两张认证表均为 0 行。
+
+### S2.2 刷新
+
+待实现。按[续期设计](#轮换退出和并发)核对同一份刷新凭证只能成功使用一次，两个请求同时续期时最多一个成功。
