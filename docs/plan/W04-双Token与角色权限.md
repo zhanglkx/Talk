@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S1.2 设计验收](#s12-设计验收)已通过。当前进入 [S2.1 登录](#s21-登录)，从会话和刷新凭证两张表开始。
+[S1.2 设计验收](#s12-设计验收)已通过。当前在 [S2.1 登录](#s21-登录)，建表和双 Token 登录的自动检查已通过，浏览器中的 Cookie 保存情况待确认。
 
 ## 目标与验收
 
@@ -208,7 +208,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S2.1 登录
 
-2026-12-15 **进行中**。当前[登录服务](../../apps/api/src/modules/auth/auth.service.ts)只签发一份 JWT。先完成两张表及登录签发，刷新和退出分别留在 S2.2、S2.3。
+2026-12-16 **进行中**。[登录服务](../../apps/api/src/modules/auth/auth.service.ts)已在同一事务内创建会话、签发两份凭证并保存刷新凭证的哈希。事务提交后，[登录接口](../../apps/api/src/modules/auth/auth.controller.ts)通过响应体交付访问凭证，通过 HttpOnly Cookie 交付刷新凭证。续期和服务端退出分别留在 S2.2、S2.3。
 
 1. **实体和迁移。** 在[认证模块](../../apps/api/src/modules/auth/)建立 `AuthSessionEntity` 和 `RefreshTokenEntity`，对照[员工实体](../../apps/api/src/modules/organization/employee.entity.ts)检查外键、可空时间和哈希唯一约束。分别核对[迁移扫描](../../apps/api/src/database/create-migration-data-source.ts)与[应用实体注册](../../apps/api/src/modules/organization/organization.module.ts)。
 2. **登录与守卫。** 保留原有密码校验和三种失败提示，验证同一事务创建会话和首份凭证。登录成功后检查响应体、Cookie、签名用途和有效期，确认刷新凭证不能通过业务守卫。
@@ -268,3 +268,14 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - 在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`，剩余两处未定义的 `access`。登录服务的 Prettier 检查通过，oxlint 报刷新凭证写入未等待、会话插入结果未使用。当前时间算式折合 5.4 天，会话要求 30 天。刷新凭证写入缺少到期时间，返回值也未区分两种期限。
 - 用 Node 26.13.0 运行 Vitest。认证模块与守卫单测 19/23，原有 4 项用途和必填字段检查仍失败。用 `vitest.config.e2e.ts` 跑登录和守卫接口测试 13/16，两名员工正确登录均返回 500，模拟签发异常的用例也未到达签发调用。
 - 用 `vitest.config.integration.ts` 在本机 `expense_test` 运行 `auth-service.integration-spec.ts` 和 `auth.integration-spec.ts`，5/8 通过。三类登录拒绝均通过。正确登录与模拟签发失败均提前遇到未定义变量，无法验收事务回滚。模拟成功结果的 HTTP 测试确认刷新凭证进入响应体。仅在内存副本用临时密钥和模拟事务核对建议的时间、双凭证签发、哈希和写入错误传递，未验证修正后的真实连库登录和浏览器行为。
+
+2026-12-16 **S2.1 双 Token 登录修正后自动检查通过**。以 `ff1635e` 中的草稿为对照。会话最长 30 天，首份刷新凭证有效 7 天，访问凭证按配置最多 15 分钟。两份凭证分别签名。启动 API 需配置与 `JWT_SECRET` 不同的 `JWT_REFRESH_SECRET`，两者各至少 32 字节。
+
+- 在 `apps/api` 用 Node 26.13.0 运行 `node node_modules/vitest/vitest.mjs run`，单测 139/139。追加 `--config ./vitest.config.e2e.ts`，接口 104/104。原先失败的 4 项守卫检查均通过，三类登录失败仍统一返回 401。核对了[登录响应及 Cookie](../../apps/api/test/auth.e2e-spec.ts)与 [OpenAPI](../../apps/api/src/modules/auth/auth.openapi.ts)，重新生成 Web 类型。
+- 追加 `--config ./vitest.config.integration.ts`，仅连本机 `expense_test`，集成 96/96。核对两种凭证的用途、有效期、刷新凭证哈希和双账号草稿隔离。[登录事务测试](../../apps/api/test/auth-service.integration-spec.ts)分别让签发和第二次插入失败，两次均未留下会话和刷新凭证。
+- [开发代理测试](../../apps/web/test/login-proxy.spec.ts)首次复现了 `Host` 被改成 API 端口、`Origin` 仍为页面端口的问题。[Vite 代理](../../apps/web/vite.config.ts)保留原始 `Host` 后，同源和跨来源请求头均符合预期。在 `apps/web` 运行 `node node_modules/vitest/vitest.mjs run`，59/59 通过。
+- 两端类型检查、oxlint、相关源码 Prettier 检查、Nest 和 Vite 构建通过。Vite 提示一个压缩后的 JS 文件为 523.22 kB，超过 500 kB 提示线。已验证 HTTP 响应头，尚未在真实浏览器中确认登录后 Cookie 的保存与属性。刷新页面后恢复登录、凭证轮换和退出清除 Cookie 留待后续步骤。
+
+2026-12-16 **S2.1 登录代码注释复核**。对比本次补注释前后的 5 个 API 文件，移除注释后的源码和 TypeScript 转译出的 JavaScript 均一致。在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware`、`prettier --check` 通过。用 Vitest 复跑认证模块、守卫和 JWT 配置单测，54/54 通过。本次未重跑接口、连库和浏览器验证。
+
+2026-12-16 **S2.1 提交前复测**（`c7b0ded`、`d449352`、`e12e42a`）。pnpm 子进程最初使用 Node 20.11.1，缺少 `styleText`。临时指定项目版本 26.13.0 后，`pnpm test` 通过 API 单测 139/139、Web 测试 59/59，`pnpm --filter @xinghe/api run test:e2e` 通过 104/104。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts`，本机 `expense_test` 集成测试通过 96/96。两端类型检查、Lint 和改动源码的格式检查均通过。浏览器保存 Cookie 的行为仍待确认，保留在 S2.1。
