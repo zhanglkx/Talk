@@ -31,6 +31,7 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
   const legacyReportId = randomUUIDv7()
   const legacyItemId = randomUUIDv7()
   const expenseTypeId = randomUUIDv7()
+  const password = randomBytes(24).toString('base64url')
   const incurredOn = new Date().toISOString().slice(0, 10)
   const created: string[] = []
   let db: DataSource
@@ -87,7 +88,6 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       synchronize: false,
     })
     await db.initialize()
-    const password = randomBytes(24).toString('base64url')
     await db.transaction(async (manager) => {
       const runner = manager.queryRunner
       if (!runner) throw new Error('准备测试数据需要事务连接')
@@ -172,6 +172,28 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       })
     }
   }
+
+  it('甲仅凭 Cookie 连续续期后仍只能读取自己的草稿，旧 Cookie 失效', async () => {
+    const server = app.getHttpServer()
+    const browser = request.agent(server)
+    const loginResponse = await browser
+      .post('/api/v1/auth/login')
+      .send({ uid: demoEmployees.alice.uid, password })
+      .expect(200)
+    const cookies: unknown = loginResponse.headers['set-cookie']
+    if (!Array.isArray(cookies) || typeof cookies[0] !== 'string')
+      throw new Error('缺少登录 Cookie')
+    const oldCookie = cookies[0].split(';')[0]
+    const refresh = '/api/v1/auth/refresh'
+    const firstRefresh = await browser.post(refresh).expect(200)
+    expect(firstRefresh.body.data === loginResponse.body.data).toBe(false)
+    const replay = await request(server).post(refresh).set('Cookie', oldCookie).expect(401)
+    expect(Object.hasOwn(replay.headers, 'set-cookie')).toBe(false)
+    const renewed = await browser.post(refresh).expect(200)
+    expect(typeof renewed.body.data).toBe('string')
+    const client = request.agent(server).set('Authorization', `Bearer ${renewed.body.data}`)
+    await expectList(client, [legacyReportId])
+  })
 
   it('甲能读回 W02 旧单和原明细，乙查不到也不能修改', async () => {
     await expectList(first, [legacyReportId])

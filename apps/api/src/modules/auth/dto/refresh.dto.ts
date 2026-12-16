@@ -1,19 +1,10 @@
-import { requestBody } from '@/common/validation/request-body.js'
 import { z } from 'zod'
 
-export const refreshSchema = requestBody({
-  refreshToken: z.string({ error: 'token 失效' }).min(1, { error: 'token 失效' }),
-})
-
-export type RefreshDto = z.infer<typeof refreshSchema>
-
+// 刷新接口没有请求体。这里校验的是 Cookie 中的 JWT 验签后得到的内容。
 export const refreshClaimsSchema = z.object({
   sub: z.uuid(),
   sessionId: z.uuid(),
-  //  JWT ID（JSON Web Token ID） 的简写，表示这张 Token 的唯一编号
   jti: z.uuid(),
   type: z.literal('refresh'),
   exp: z.int().positive(),
 })
-
-export type refreshClaims = z.infer<typeof refreshClaimsSchema>

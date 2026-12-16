@@ -164,6 +164,8 @@ describe('登录与刷新服务（PostgreSQL）', () => {
       const refresh = await jwt.verifyAsync(next.refreshToken, { secret: refreshSecret })
       expect(access.type).toBe('access')
       expect(refresh.type).toBe('refresh')
+      expect(access.exp - access.iat).toBe(expiresIn)
+      expect(refresh.exp - refresh.iat).toBe(7 * 86_400)
       expect(refresh.jti).toBe(row.id)
       for (const claims of [access, refresh]) {
         expect(claims.sub).toBe(activeId)
@@ -171,6 +173,7 @@ describe('登录与刷新服务（PostgreSQL）', () => {
       }
       expect(row.expiresAt.getTime()).toBe(refresh.exp * 1000)
       expect(await refreshStatus(refreshToken)).toBe(401)
+      expect(await refreshStatus(next.refreshToken)).toBe(200)
     })
 
     it('会话只剩五分钟时，两份新凭证和 Cookie 都在会话截止时到期', async () => {
@@ -224,6 +227,51 @@ describe('登录与刷新服务（PostgreSQL）', () => {
       const { refreshToken, tokenHash } = await loginForRefresh()
       await db.manager.update(RefreshTokenEntity, { tokenHash }, { usedAt: new Date() })
       expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('JWT 仍有效，但数据库里的刷新凭证已过期时返回 401', async () => {
+      const { refreshToken, tokenHash } = await loginForRefresh()
+      await db.manager.update(RefreshTokenEntity, { tokenHash }, { expiresAt: new Date(0) })
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it.each(['sub', 'sessionId', 'jti'] as const)('哈希匹配但 %s 不符时拒绝续期', async (field) => {
+      const { refreshToken, tokenHash } = await loginForRefresh()
+      const claims = await jwt.verifyAsync(refreshToken, { secret: refreshSecret })
+      const token = await jwt.signAsync(
+        {
+          sub: claims.sub,
+          sessionId: claims.sessionId,
+          jti: claims.jti,
+          type: 'refresh',
+          [field]: randomUUIDv7(),
+        },
+        { secret: refreshSecret, algorithm: 'HS256' },
+      )
+      const hash = createHash('sha256').update(token).digest('hex')
+      await db.manager.update(RefreshTokenEntity, { tokenHash }, { tokenHash: hash })
+      expect(await refreshStatus(token)).toBe(401)
+      const old = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash: hash })
+      expect(old.usedAt).toBeNull()
+    })
+
+    it('新凭证写入失败时回滚旧凭证的使用标记，原凭证仍可重试', async () => {
+      const { refreshToken, tokenHash, sessionId } = await loginForRefresh()
+      // 仅在本套测试的临时表上允许标记已用，拒绝插入新的未使用凭证。
+      await db.query(
+        'ALTER TABLE refresh_tokens ADD CONSTRAINT test_rotation CHECK (used_at IS NOT NULL) NOT VALID',
+      )
+      try {
+        await expect(refreshStatus(refreshToken)).rejects.toMatchObject({
+          driverError: { code: '23514', constraint: 'test_rotation' },
+        })
+      } finally {
+        await db.query('ALTER TABLE refresh_tokens DROP CONSTRAINT test_rotation')
+      }
+      const old = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
+      expect(old.usedAt).toBeNull()
+      expect(await db.manager.countBy(RefreshTokenEntity, { sessionId })).toBe(1)
+      expect(await refreshStatus(refreshToken)).toBe(200)
     })
 
     it('会话和凭证编号均匹配，但完整凭证的哈希不匹配时返回 401', async () => {
