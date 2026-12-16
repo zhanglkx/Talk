@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import request from 'supertest'
 import type { App } from 'supertest/types.js'
+import { DataSource } from 'typeorm'
 import { hashPassword } from '@/common/security/password-hash.js'
 import { configureApp } from '@/configure-app.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
@@ -33,7 +34,10 @@ describe('登录接口签发短期 JWT', () => {
       findOne: ({ where }: { where: { uid: string } }) => employees.get(where.uid) ?? null,
     }
     const manager = { getRepository: () => repository }
-    const db = { transaction: (work: (em: typeof manager) => unknown) => work(manager) }
+    // 保留 forFeature 创建仓库所需的数据源，只替换登录事务，不连接数据库。
+    const db = Object.assign(new DataSource({ type: 'postgres', database: 'expense_test' }), {
+      transaction: (work: (em: typeof manager) => unknown) => work(manager),
+    })
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({

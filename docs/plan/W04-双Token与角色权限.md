@@ -238,3 +238,14 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-16 **S2.1 刷新凭证实体复查仅剩列名待修正**。复跑 API 类型检查及实体文件的 oxlint、Prettier 检查通过。离线检查 TypeORM 元数据、生成的 SQL 和模拟查询结果，确认外键映射正确，`token_hash` 为 `varchar(64)` 且有单列唯一约束，使用时间可空并与到期时间独立。列名检查未通过，生成的 SQL 使用 `usedAt`。仅在内存中改为 `used_at` 后复验通过。未执行迁移或连库验证。
 
 2026-12-16 **S2.1 刷新凭证实体映射复验通过**（`e1ca1af`）。[刷新凭证实体](../../apps/api/src/modules/auth/refresh-token.entity.ts)的 `usedAt` 已映射到 `used_at`。离线复查 TypeORM 元数据和生成的 SQL，6 个列名互不重复，只有 `used_at` 可空，会话外键和哈希唯一约束符合设计。模拟未使用和已使用两种记录均能正确读出时间，更新使用时间只写 `used_at`。在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware src/ test/`、实体文件的 `prettier --check` 均通过，`vitest run` 单测 127/127 通过。两张表尚未迁移，应用实体注册和真实数据库约束待验证，S2.1 仍在进行中。
+
+2026-12-16 **S2.1 认证模块实体注册复验通过**（[工作区草稿](../../apps/api/src/modules/auth/auth.module.ts)）。离线装配 `AppModule`，用 TypeORM 构建映射，确认 Nest 能提供两个仓库，刷新凭证关联会话，会话关联员工。仅在内存中移除认证模块的 `forFeature()` 后，数据源的实体数从 7 降为 5，恰好少了这两个实体。单独关闭 `autoLoadEntities` 后，当前配置加载 0 个实体。
+
+- 首测时模块单测缺少数据源，登录接口测试的模拟数据源无法创建仓库。补齐[模块单测](../../apps/api/test/unit/auth-module.spec.ts)和[接口测试](../../apps/api/test/auth.e2e-spec.ts)的依赖，新增一条用例检查两个实体及对应仓库的注册情况。保留业务代码。
+- 在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware src/ test/` 和改动文件的 `prettier --check` 均通过。沙箱禁止监听端口，pnpm 子进程使用 Node 20.11.1 时缺少 `styleText`。用 Node 26.13.0 直接运行 `node node_modules/vitest/vitest.mjs run` 和追加 `--config ./vitest.config.e2e.ts` 的接口测试，分别通过 128/128、101/101。
+- 本机 PostgreSQL 拒绝连接，未执行迁移，真实表约束和读写未验证。S2.1 仍在进行中，下一步生成并检查两张表的迁移。
+
+2026-12-16 **S2.1 已生成并检查[会话和刷新凭证迁移](../../apps/api/src/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.ts)，尚未执行**。通过 `brew services run postgresql@18` 启动本机 PostgreSQL。在 `NODE_ENV=test` 下显式指定本机 `expense_test`，连接设为只读。生成前后用 `migration:show` 和只读 SQL 核对，原有 4 条迁移均已执行，新增 1 条待执行。库内仍是 5 张业务表和迁移记录表。
+
+- pnpm 嵌套构建仍使用 Node 20.11.1，因缺少 `styleText` 退出。在 `apps/api` 下改用 Node 26.13.0 直接执行 `node node_modules/@nestjs/cli/bin/nest.js build` 和 `node scripts/migration.mjs migration:generate -d dist/database/data-source.js src/database/migrations/CreateAuthSessionsAndRefreshTokens`。格式化后重新构建、API 类型检查、oxlint、迁移文件 Prettier 检查和 API 单测 128/128 通过。
+- 用模拟 QueryRunner 离线核对升级和回滚各 4 条 SQL。升级只新建两张表并添加两条外键，哈希唯一，只有撤销时间和使用时间可空。回滚先移除外键，再依次删除刷新凭证表和会话表。未执行数据库升级或回滚，实际约束和读写待验证，S2.1 仍在进行中。
