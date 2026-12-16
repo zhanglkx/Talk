@@ -14,7 +14,7 @@ import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
-describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
+describe('登录与刷新服务（PostgreSQL）', () => {
   // 服务会自己开启事务，连接池里的每个连接都要指向同一个隔离空间。
   const schema = `w03_auth_${randomUUIDv7().replaceAll('-', '')}`
   const db = new DataSource({
@@ -130,6 +130,122 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
   function countRecords() {
     return Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
   }
+
+  describe('刷新凭证轮换', () => {
+    async function loginForRefresh() {
+      const { refreshToken } = await service.login(activeUid, password)
+      const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
+      const { sessionId } = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
+      return { refreshToken, tokenHash, sessionId }
+    }
+
+    // 只保留状态码，避免并发断言失败时打印成功返回的两份凭证。
+    async function refreshStatus(token: string) {
+      try {
+        await service.refreshToken(token)
+        return 200
+      } catch (error) {
+        if (error instanceof HttpException) return error.getStatus()
+        throw error
+      }
+    }
+
+    it('沿用原会话，保存新凭证，旧凭证用过后失效', async () => {
+      const { refreshToken, tokenHash, sessionId } = await loginForRefresh()
+      const next = await service.refreshToken(refreshToken)
+      const old = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
+      expect(old.usedAt).toBeInstanceOf(Date)
+      const newHash = createHash('sha256').update(next.refreshToken).digest('hex')
+      const row = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash: newHash })
+      expect(row.sessionId).toBe(sessionId)
+      expect(row.usedAt).toBeNull()
+      expect(row.expiresAt).toEqual(next.refreshTokenExpiresAt)
+      const access = await jwt.verifyAsync(next.accessToken)
+      const refresh = await jwt.verifyAsync(next.refreshToken, { secret: refreshSecret })
+      expect(access.type).toBe('access')
+      expect(refresh.type).toBe('refresh')
+      expect(refresh.jti).toBe(row.id)
+      for (const claims of [access, refresh]) {
+        expect(claims.sub).toBe(activeId)
+        expect(claims.sessionId).toBe(sessionId)
+      }
+      expect(row.expiresAt.getTime()).toBe(refresh.exp * 1000)
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('会话只剩五分钟时，两份新凭证和 Cookie 都在会话截止时到期', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      const deadline = Math.floor(Date.now() / 1000) + 300
+      await db.manager.update(AuthSessionEntity, sessionId, {
+        expiresAt: new Date(deadline * 1000),
+      })
+      const next = await service.refreshToken(refreshToken)
+      const access = await jwt.verifyAsync(next.accessToken)
+      const refresh = await jwt.verifyAsync(next.refreshToken, { secret: refreshSecret })
+      expect({
+        access: access.exp,
+        refresh: refresh.exp,
+        cookie: next.refreshTokenExpiresAt.getTime() / 1000,
+      }).toEqual({ access: deadline, refresh: deadline, cookie: deadline })
+    })
+
+    it('两个请求同时使用同一份有效凭证，只有一个成功且只新增一条凭证', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      const statuses = await Promise.all([refreshStatus(refreshToken), refreshStatus(refreshToken)])
+      expect(statuses.sort((a, b) => a - b)).toEqual([200, 401])
+      expect(await db.manager.countBy(RefreshTokenEntity, { sessionId })).toBe(2)
+    })
+
+    it('刷新凭证尚未过期，但会话已过期时返回 401', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      await db.manager.update(AuthSessionEntity, sessionId, {
+        expiresAt: new Date(Date.now() - 1000),
+      })
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('会话已撤销时，即使刷新凭证仍在有效期内也返回 401', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      await db.manager.update(AuthSessionEntity, sessionId, { revokedAt: new Date() })
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('登录后员工被停用，原会话不能再续期', async () => {
+      const { refreshToken } = await loginForRefresh()
+      await db.manager.update(EmployeeEntity, activeId, { enabled: false })
+      try {
+        expect(await refreshStatus(refreshToken)).toBe(401)
+      } finally {
+        await db.manager.update(EmployeeEntity, activeId, { enabled: true })
+      }
+    })
+
+    it('会话仍有效，但刷新凭证已使用时返回 401', async () => {
+      const { refreshToken, tokenHash } = await loginForRefresh()
+      await db.manager.update(RefreshTokenEntity, { tokenHash }, { usedAt: new Date() })
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('会话和凭证编号均匹配，但完整凭证的哈希不匹配时返回 401', async () => {
+      const { refreshToken, tokenHash } = await loginForRefresh()
+      await db.manager.update(
+        RefreshTokenEntity,
+        { tokenHash },
+        {
+          tokenHash: randomBytes(32).toString('hex'),
+        },
+      )
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('签名正确但数据库没有对应记录时返回 401', async () => {
+      const token = await jwt.signAsync(
+        { sub: activeId, type: 'refresh', sessionId: randomUUIDv7(), jti: randomUUIDv7() },
+        { secret: refreshSecret, algorithm: 'HS256' },
+      )
+      expect(await refreshStatus(token)).toBe(401)
+    })
+  })
 
   it('签发失败时原样抛出错误，不留下会话和刷新凭证', async () => {
     const before = await countRecords()

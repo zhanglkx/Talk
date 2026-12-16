@@ -1,7 +1,7 @@
 import { createHash, randomUUIDv7 } from 'node:crypto'
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { JwtService } from '@nestjs/jwt'
+import { JsonWebTokenError, JwtService } from '@nestjs/jwt'
 import { InjectDataSource } from '@nestjs/typeorm'
 import type { DataSource } from 'typeorm'
 import { verifyPassword } from '@/common/security/password-hash.js'
@@ -9,6 +9,7 @@ import type { validateEnvironment } from '@/config/environment.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { refreshClaimsSchema } from '@/modules/auth/dto/refresh.dto.js'
 
 const DAY_SECONDS = 24 * 60 * 60
 // 一次登录最多维持 30 天。首份刷新凭证有效 7 天，后续换发也不能延长会话。
@@ -86,6 +87,99 @@ export class AuthService {
         tokenHash,
         expiresAt: refreshTokenExpiresAt,
       })
+
+      return { accessToken, refreshToken, refreshTokenExpiresAt }
+    })
+  }
+
+  async refreshToken(refreshToken: string) {
+    const refreshSecret = this.config.getOrThrow('jwtConfig.refreshSecret', {
+      infer: true,
+    })
+
+    let payload: unknown
+
+    try {
+      payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: refreshSecret,
+        algorithms: ['HS256'],
+      })
+    } catch (error) {
+      if (error instanceof JsonWebTokenError || error instanceof SyntaxError) {
+        throw new UnauthorizedException('请重新登录')
+      }
+      throw error
+    }
+
+    const claims = refreshClaimsSchema.safeParse(payload)
+
+    if (!claims.success) {
+      throw new UnauthorizedException('请重新登录')
+    }
+
+    const { sub, sessionId, jti } = claims.data
+
+    const iat = Math.floor(Date.now() / 1000)
+
+    const refreshTokenExpiresAt = new Date((iat + REFRESH_SECONDS) * 1000)
+
+    const refreshId = randomUUIDv7()
+
+    return this.datasource.transaction(async (manager) => {
+      // 接下来写数据库校验和 Token 轮换
+
+      const sessionData = await manager.getRepository(AuthSessionEntity).findOne({
+        where: { id: sessionId },
+        select: {
+          id: true,
+          expiresAt: true,
+          revokedAt: true,
+          employee: {
+            id: true,
+            enabled: true,
+          },
+        },
+        relations: {
+          employee: true,
+        },
+        lock: {
+          mode: 'pessimistic_write',
+          tables: ['auth_sessions'],
+        },
+      })
+
+      if (!sessionData) {
+        throw new UnauthorizedException('请重新登录')
+      }
+
+      const { expiresAt, revokedAt, employee } = sessionData
+
+      if (
+        revokedAt ||
+        expiresAt.getTime() <= Date.now() ||
+        sub !== sessionData.employee.id ||
+        jti !== sessionData.id
+      ) {
+        throw new UnauthorizedException('请重新登录')
+      }
+
+      if (!employee.enabled) {
+        throw new UnauthorizedException('账户已禁用')
+      }
+
+      // 签发新的 token
+      // sub 标识员工，type 区分用途，jti 唯一标识每一份凭证。
+      const base = { sub: employee.id, sessionId, iat }
+      // 访问凭证沿用 AuthModule 注册 JwtModule 时设置的密钥和有效期。
+      const accessToken = await this.jwtService.signAsync(
+        { ...base, type: 'access', jti: randomUUIDv7() },
+        { algorithm: 'HS256' },
+      )
+
+      const refreshToken = await this.jwtService.signAsync(
+        { ...base, type: 'refresh', jti: refreshId },
+        { algorithm: 'HS256', secret: refreshSecret, expiresIn: REFRESH_SECONDS },
+      )
 
       return { accessToken, refreshToken, refreshTokenExpiresAt }
     })
