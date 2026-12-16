@@ -1,6 +1,6 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { Logger, type INestApplication } from '@nestjs/common'
+import { Logger, UnauthorizedException, type INestApplication } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
@@ -12,9 +12,10 @@ import { hashPassword } from '@/common/security/password-hash.js'
 import { configureApp } from '@/configure-app.js'
 import { configureOpenApi } from '@/configure-openapi.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
+import { AuthService } from '@/modules/auth/auth.service.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
-describe('登录接口签发双 Token', () => {
+describe('登录与刷新接口', () => {
   const path = '/api/v1/auth/login'
   const jwtConfig = {
     secret: randomBytes(32).toString('hex'),
@@ -67,6 +68,82 @@ describe('登录接口签发双 Token', () => {
 
   afterAll(async () => {
     await app?.close()
+  })
+
+  describe('POST /api/v1/auth/refresh', () => {
+    const refreshPath = '/api/v1/auth/refresh'
+
+    afterEach(() => vi.restoreAllMocks())
+
+    function mockRefresh() {
+      const previous = randomBytes(24).toString('base64url')
+      const next = {
+        accessToken: randomBytes(24).toString('base64url'),
+        refreshToken: randomBytes(24).toString('base64url'),
+        refreshTokenExpiresAt: new Date(Date.now() + 60_000),
+      }
+      const refresh = vi.spyOn(app.get(AuthService), 'refreshToken').mockImplementation((token) => {
+        if (token !== previous) return Promise.reject(new UnauthorizedException())
+        return Promise.resolve(next)
+      })
+      return { refresh, previous, next }
+    }
+
+    it('仅凭 Cookie 续期，响应体只交付新访问凭证', async () => {
+      const { refresh, previous, next } = mockRefresh()
+      const response = await request(app.getHttpServer())
+        .post(refreshPath)
+        .set('Cookie', `theme=light; refresh_token=${previous}`)
+        .expect(200)
+
+      expect(refresh.mock.calls.length).toBe(1)
+      expect(refresh.mock.calls[0][0] === previous).toBe(true)
+      expect(response.body.data === next.accessToken).toBe(true)
+      expect(response.text.includes(next.refreshToken)).toBe(false)
+      const cookies: unknown = response.headers['set-cookie']
+      if (!Array.isArray(cookies) || typeof cookies[0] !== 'string') throw new Error('缺少刷新凭证')
+      const [pair, ...attributes] = cookies[0].split('; ')
+      expect(pair === `refresh_token=${next.refreshToken}`).toBe(true)
+      expect(attributes.includes('HttpOnly')).toBe(true)
+      expect(attributes.includes('SameSite=Strict')).toBe(true)
+      expect(attributes.includes('Path=/api/v1/auth')).toBe(true)
+      expect(attributes.includes(`Expires=${next.refreshTokenExpiresAt.toUTCString()}`)).toBe(true)
+    })
+
+    it('缺少 Cookie 时返回 401，不修改 Cookie', async () => {
+      const response = await request(app.getHttpServer()).post(refreshPath).expect(401)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+    })
+
+    it('Cookie 中的刷新凭证签名正确但已过期时返回 401，不覆盖 Cookie', async () => {
+      const token = await verifier.signAsync(
+        { sub: first.id, type: 'refresh', sessionId: randomUUIDv7(), jti: randomUUIDv7() },
+        { secret: jwtConfig.refreshSecret, algorithm: 'HS256', expiresIn: -60 },
+      )
+      // 保留真实验签，区分凭证过期和控制器未读到 Cookie 导致的 401。
+      const verify = vi.spyOn(app.get(JwtService), 'verifyAsync')
+      const response = await request(app.getHttpServer())
+        .post(refreshPath)
+        .set('Cookie', `refresh_token=${token}`)
+        .expect(401)
+      expect(verify.mock.calls.length).toBe(1)
+      await expect(verify.mock.results[0].value).rejects.toMatchObject({
+        name: 'TokenExpiredError',
+      })
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+    })
+
+    it('仅在 JSON 中提交刷新凭证不能续期', async () => {
+      const { previous, next } = mockRefresh()
+      const response = await request(app.getHttpServer())
+        .post(refreshPath)
+        .send({ refreshToken: previous })
+      expect({
+        status: response.status,
+        tokenInBody: response.text.includes(next.refreshToken),
+        setCookie: Object.hasOwn(response.headers, 'set-cookie'),
+      }).toEqual({ status: 401, tokenInBody: false, setCookie: false })
+    })
   })
 
   it('生产环境下同源登录下发安全 Cookie，成功响应符合 OpenAPI', async () => {
