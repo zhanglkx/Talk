@@ -232,3 +232,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-16 **S2.1 会话实体仍待统一外键列名**。API 类型检查、实体文件的 oxlint 和 Prettier 检查通过，`revoked_at` 已可空。离线对比 TypeORM 的列映射和 `getSql()`，当前 `employeeId` 读写 `employee_id`，联表却使用另一列 `employee`。仅在内存中把关联列名改成 `employee_id` 后，两处复用同一列，映射由 6 列变为 5 列。未执行迁移或连库验证。
 
 2026-12-16 **S2.1 会话实体映射复验通过**。复跑 API 类型检查和实体文件的 oxlint、Prettier 检查通过。离线检查 TypeORM 元数据，当前实体共 5 列，只有 `revoked_at` 可空，唯一的 `employee_id` 指向 `employees.id`。用模拟结果行复验，普通查询可读到 `employeeId`，加载员工后 `employee.id` 与其一致。刷新凭证实体、迁移、应用注册和真实数据库读写待验证，S2.1 仍在进行中。
+
+2026-12-16 **S2.1 刷新凭证实体初审未通过**。在 `apps/api` 复跑 API 类型检查、`oxlint --type-aware` 和 `prettier --check`，类型和新实体文件的静态检查通过。离线检查 TypeORM 元数据和 `getSql()`，`sessionId` 与关联属性共用指向 `auth_sessions.id` 的 `session_id`。但插入语句两次列出 `expires_at`，更新 `usedAt` 也会写入到期时间列。使用时间的类型未包含空值，哈希列缺少唯一约束和长度限制。仅在内存中调整映射后，模拟未使用和已使用两种记录均能独立读出到期时间与使用时间。未执行迁移或连库验证。
+
+2026-12-16 **S2.1 刷新凭证实体复查仅剩列名待修正**。复跑 API 类型检查及实体文件的 oxlint、Prettier 检查通过。离线检查 TypeORM 元数据、生成的 SQL 和模拟查询结果，确认外键映射正确，`token_hash` 为 `varchar(64)` 且有单列唯一约束，使用时间可空并与到期时间独立。列名检查未通过，生成的 SQL 使用 `usedAt`。仅在内存中改为 `used_at` 后复验通过。未执行迁移或连库验证。
+
+2026-12-16 **S2.1 刷新凭证实体映射复验通过**（`e1ca1af`）。[刷新凭证实体](../../apps/api/src/modules/auth/refresh-token.entity.ts)的 `usedAt` 已映射到 `used_at`。离线复查 TypeORM 元数据和生成的 SQL，6 个列名互不重复，只有 `used_at` 可空，会话外键和哈希唯一约束符合设计。模拟未使用和已使用两种记录均能正确读出时间，更新使用时间只写 `used_at`。在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware src/ test/`、实体文件的 `prettier --check` 均通过，`vitest run` 单测 127/127 通过。两张表尚未迁移，应用实体注册和真实数据库约束待验证，S2.1 仍在进行中。
