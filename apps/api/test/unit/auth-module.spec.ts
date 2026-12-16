@@ -14,6 +14,7 @@ describe('登录模块注册', () => {
   // 使用非默认时长，避免模块写死 900 秒时测试仍通过。
   const jwtConfig = readJwtConfig({
     JWT_SECRET: randomBytes(32).toString('hex'),
+    JWT_REFRESH_SECRET: randomBytes(32).toString('hex'),
     JWT_EXPIRES_IN: '137',
   })
 

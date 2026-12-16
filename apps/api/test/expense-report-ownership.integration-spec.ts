@@ -11,9 +11,12 @@ import { CreateExpenseTypes1793351626145 } from '@/database/migrations/179335162
 import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
 import { demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
+import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
+import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
@@ -74,6 +77,8 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       entities: [
         DepartmentEntity,
         EmployeeEntity,
+        AuthSessionEntity,
+        RefreshTokenEntity,
         ExpenseTypeEntity,
         ExpenseReportEntity,
         ExpenseReportItemEntity,
@@ -92,6 +97,7 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
       await prepareLegacyDraft(runner)
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await new CreateAuthSessionsAndRefreshTokens1797391945077().up(runner)
       await seedDepartments(manager.getRepository(DepartmentEntity))
       await seedEmployees(manager.getRepository(EmployeeEntity), password)
     })

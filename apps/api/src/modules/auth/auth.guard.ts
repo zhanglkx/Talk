@@ -10,9 +10,12 @@ import { Reflector } from '@nestjs/core'
 import { IS_PUBLIC_KEY } from '@/modules/auth/public.decorator.js'
 import type { AuthRequest } from '@/common/request-context.js'
 
-// 验签会检查已有的过期时间，这里还要拒绝没有过期时间的凭证。
+// 验签后还要检查用途和必填字段。只允许访问凭证进入业务接口，缺少会话标识的旧凭证也会被拒绝。
 const claimsSchema = z.object({
   sub: z.uuid(),
+  type: z.literal('access'),
+  sessionId: z.uuid(),
+  jti: z.uuid(),
   exp: z.int().positive(),
 })
 
@@ -41,6 +44,7 @@ export class AuthGuard implements CanActivate {
 
     let payload: unknown
     try {
+      // 沿用 JwtModule 的访问凭证密钥，并将验签算法限定为签发时使用的 HS256。
       payload = await this.jwtService.verifyAsync(token, { algorithms: ['HS256'] })
     } catch (error) {
       // 凭证解析或验签失败时不暴露细节，其他服务异常交给全局过滤器。

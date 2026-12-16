@@ -10,11 +10,17 @@ import type { App } from 'supertest/types.js'
 import { DataSource } from 'typeorm'
 import { hashPassword } from '@/common/security/password-hash.js'
 import { configureApp } from '@/configure-app.js'
+import { configureOpenApi } from '@/configure-openapi.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
+import { jsonBodyContract } from './support/openapi-contract.js'
 
-describe('登录接口签发短期 JWT', () => {
+describe('登录接口签发双 Token', () => {
   const path = '/api/v1/auth/login'
-  const jwtConfig = { secret: randomBytes(32).toString('hex'), expiresIn: 137 }
+  const jwtConfig = {
+    secret: randomBytes(32).toString('hex'),
+    refreshSecret: randomBytes(32).toString('hex'),
+    expiresIn: 137,
+  }
   const verifier = new JwtService({ secret: jwtConfig.secret })
   const password = ` ${randomBytes(24).toString('base64url')} `
   const first = { uid: randomBytes(12).toString('hex'), id: randomUUIDv7() }
@@ -55,11 +61,68 @@ describe('登录接口签发短期 JWT', () => {
       .compile()
     app = moduleRef.createNestApplication({ logger: false })
     configureApp(app)
+    configureOpenApi(app)
     await app.init()
   })
 
   afterAll(async () => {
     await app?.close()
+  })
+
+  it('生产环境下同源登录下发安全 Cookie，成功响应符合 OpenAPI', async () => {
+    const server = app.getHttpServer()
+    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+    const responses = document.paths[path].post.responses
+    expect(responses['200'].headers['Set-Cookie'].required).toBe(true)
+    for (const status of [400, 401, 403, 413, 415, 500]) {
+      expect(responses[status]).toHaveProperty(['content', 'application/json', 'schema'])
+    }
+    const contract = jsonBodyContract(responses['200'].content['application/json'].schema)
+    vi.stubEnv('NODE_ENV', 'production')
+    try {
+      const response = await request(server)
+        .post(path)
+        .set('Host', 'app.example.test')
+        .set('Origin', 'https://app.example.test')
+        .send({ uid: first.uid, password })
+        .expect(200)
+      expect(contract.safeParse(response.body).success).toBe(true)
+      const cookies: unknown = response.headers['set-cookie']
+      if (!Array.isArray(cookies) || typeof cookies[0] !== 'string') throw new Error('缺少刷新凭证')
+      const [pair, ...attributes] = cookies[0].split('; ')
+      expect(pair.startsWith('refresh_token=')).toBe(true)
+      expect(attributes.includes('Secure')).toBe(true)
+      expect(attributes.some((attr: string) => attr.startsWith('Domain='))).toBe(false)
+      const refreshToken = pair.slice('refresh_token='.length)
+      const refresh = await verifier.verifyAsync<{ exp: number }>(refreshToken, {
+        secret: jwtConfig.refreshSecret,
+        algorithms: ['HS256'],
+      })
+      expect(attributes.includes(`Expires=${new Date(refresh.exp * 1000).toUTCString()}`)).toBe(
+        true,
+      )
+      expect(response.text.includes(refreshToken)).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('跨来源登录不能覆盖已登录员工的 Cookie', async () => {
+    const response = await request(app.getHttpServer())
+      .post(path)
+      .set('Origin', 'https://other.example.test')
+      .send({ uid: first.uid, password })
+      .expect(403)
+    expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+  })
+
+  it('拒绝表单编码的登录请求，不下发 Cookie', async () => {
+    const response = await request(app.getHttpServer())
+      .post(path)
+      .type('form')
+      .send({ uid: first.uid, password })
+      .expect(415)
+    expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
   })
 
   it('登录时由客户端指定 sessionId 返回 400，不发凭证', async () => {

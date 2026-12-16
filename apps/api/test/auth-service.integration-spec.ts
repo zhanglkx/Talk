@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUIDv7 } from 'node:crypto'
 import { HttpException } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { DataSource } from 'typeorm'
 import { hashPassword } from '@/common/security/password-hash.js'
@@ -24,9 +25,10 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     schema,
     extra: { options: `-c search_path=${schema}` },
   })
-  const { secret, expiresIn } = readJwtConfig(process.env)
+  const jwtConfig = readJwtConfig(process.env)
+  const { secret, refreshSecret, expiresIn } = jwtConfig
   const jwt = new JwtService({ secret, signOptions: { expiresIn } })
-  const service = new AuthService(db, jwt)
+  const service = new AuthService(db, jwt, new ConfigService({ jwtConfig }))
   const activeId = randomUUIDv7()
   const activeUid = randomUUIDv7()
   const disabledUid = randomUUIDv7()
@@ -76,16 +78,32 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     )
     const after = Date.now()
     const verifier = new JwtService({ secret })
-    const claims = await verifier.verifyAsync<{
+    type Claims = {
       sub: string
       iat: number
       exp: number
       type: string
       sessionId: string
-    }>(accessToken)
+      jti: string
+    }
+    const claims = await verifier.verifyAsync<Claims>(accessToken, { algorithms: ['HS256'] })
+    const refresh = await verifier.verifyAsync<Claims>(refreshToken, {
+      secret: refreshSecret,
+      algorithms: ['HS256'],
+    })
+    await expect(verifier.verifyAsync(refreshToken)).rejects.toThrow('invalid signature')
+    await expect(verifier.verifyAsync(accessToken, { secret: refreshSecret })).rejects.toThrow(
+      'invalid signature',
+    )
     expect(claims.sub).toBe(activeId)
     expect(claims.type).toBe('access')
     expect(claims.exp - claims.iat).toBe(expiresIn)
+    expect(refresh.sub).toBe(activeId)
+    expect(refresh.sessionId).toBe(claims.sessionId)
+    expect(refresh.type).toBe('refresh')
+    expect(refresh.jti).not.toBe(claims.jti)
+    expect(refresh.exp - refresh.iat).toBe(7 * 86_400)
+    expect(refreshTokenExpiresAt.getTime()).toBe(refresh.exp * 1000)
     expect(accessToken === refreshToken).toBe(false)
     const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
     const row = await db.manager.findOneOrFail(RefreshTokenEntity, {
@@ -93,6 +111,7 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
       relations: { session: true },
     })
     expect(row.sessionId).toBe(claims.sessionId)
+    expect(row.id).toBe(refresh.jti)
     expect(row.session.employeeId).toBe(activeId)
     expect(row.session.revokedAt).toBeNull()
     expect(row.usedAt).toBeNull()
@@ -108,17 +127,35 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     }
   })
 
+  function countRecords() {
+    return Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
+  }
+
   it('签发失败时原样抛出错误，不留下会话和刷新凭证', async () => {
-    const count = () =>
-      Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
-    const before = await count()
+    const before = await countRecords()
     const failure = new Error('模拟签发失败')
     const sign = vi.spyOn(jwt, 'signAsync').mockRejectedValueOnce(failure)
     try {
       await expect(service.login(activeUid, password)).rejects.toBe(failure)
-      expect(await count()).toEqual(before)
+      expect(await countRecords()).toEqual(before)
     } finally {
       sign.mockRestore()
+    }
+  })
+
+  it('刷新凭证写入失败时，先写入的会话也会回滚', async () => {
+    const before = await countRecords()
+    // 只对本套测试的隔离表施加约束，让第二次写入在 PostgreSQL 中失败。
+    await db.query(
+      'ALTER TABLE refresh_tokens ADD CONSTRAINT test_refuse_token CHECK (false) NOT VALID',
+    )
+    try {
+      await expect(service.login(activeUid, password)).rejects.toMatchObject({
+        driverError: { code: '23514', constraint: 'test_refuse_token' },
+      })
+      expect(await countRecords()).toEqual(before)
+    } finally {
+      await db.query('ALTER TABLE refresh_tokens DROP CONSTRAINT test_refuse_token')
     }
   })
 

@@ -3,14 +3,25 @@ import { readDatabaseConnection, readJwtConfig, validateEnvironment } from '@/co
 
 describe('JWT 启动配置', () => {
   const secret = randomBytes(32).toString('hex')
-  const valid = { JWT_SECRET: secret, JWT_EXPIRES_IN: '900' }
+  const refreshSecret = randomBytes(32).toString('hex')
+  const valid = { JWT_SECRET: secret, JWT_REFRESH_SECRET: refreshSecret, JWT_EXPIRES_IN: '900' }
 
   it.each([1, 900])('从传入的环境读取密钥，并保留 %i 秒的有效期', (seconds) => {
     const result = readJwtConfig({ ...valid, JWT_EXPIRES_IN: String(seconds) })
     // 只比较布尔值，避免失败时把密钥打印出来。
     expect(result.secret === secret).toBe(true)
+    expect(result.refreshSecret === refreshSecret).toBe(true)
     expect(result.expiresIn).toBe(seconds)
   })
+
+  it.each([undefined, '', ' '.repeat(32), 123, 'a'.repeat(31), secret])(
+    '拒绝无效或与访问密钥相同的刷新密钥（%#）',
+    (value) => {
+      expect(() => readJwtConfig({ ...valid, JWT_REFRESH_SECRET: value })).toThrow(
+        /JWT_REFRESH_SECRET/,
+      )
+    },
+  )
 
   it.each([undefined, '', ' '.repeat(32), 123])('拒绝缺失、空白或非文本密钥（%#）', (value) => {
     expect(() => readJwtConfig({ ...valid, JWT_SECRET: value })).toThrow(/JWT_SECRET|密钥/)
@@ -33,6 +44,7 @@ describe('JWT 启动配置', () => {
     '-1',
     '1.5',
     '900s',
+    '901',
     'Infinity',
     '1e3',
     '0x10',

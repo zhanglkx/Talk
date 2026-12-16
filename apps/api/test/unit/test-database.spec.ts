@@ -16,6 +16,7 @@ describe('测试库连接配置', () => {
     const appConfig = validateEnvironment({
       ...env,
       JWT_SECRET: randomBytes(32).toString('hex'),
+      JWT_REFRESH_SECRET: randomBytes(32).toString('hex'),
       JWT_EXPIRES_IN: '900',
     })
     expect(appConfig.databaseConnection).toEqual(readDatabaseConnection(env))

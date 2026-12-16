@@ -1,22 +1,32 @@
+import { createHash, randomUUIDv7 } from 'node:crypto'
 import { Injectable, UnauthorizedException } from '@nestjs/common'
-import { InjectDataSource } from '@nestjs/typeorm'
-import { type DataSource } from 'typeorm'
-import { verifyPassword } from '@/common/security/password-hash.js'
-import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
+import { InjectDataSource } from '@nestjs/typeorm'
+import type { DataSource } from 'typeorm'
+import { verifyPassword } from '@/common/security/password-hash.js'
+import type { validateEnvironment } from '@/config/environment.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
-import { randomUUIDv7, createHash } from 'node:crypto'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+
+const DAY_SECONDS = 24 * 60 * 60
+// 一次登录最多维持 30 天。首份刷新凭证有效 7 天，后续换发也不能延长会话。
+const SESSION_SECONDS = 30 * DAY_SECONDS
+const REFRESH_SECONDS = 7 * DAY_SECONDS
 
 @Injectable()
 export class AuthService {
   constructor(
     @InjectDataSource() private readonly datasource: DataSource,
     private readonly jwtService: JwtService,
+    private readonly config: ConfigService<ReturnType<typeof validateEnvironment>>,
   ) {}
 
   async login(uid: string, password: string) {
-    const res = this.datasource.transaction(async (manager) => {
+    // 两张表都通过本次事务的 manager 写入。签发或写入失败时，已写入的数据一起回滚。
+    // 回调返回后 TypeORM 才会提交，提交成功后 Controller 才能拿到两份凭证。
+    return this.datasource.transaction(async (manager) => {
       const user = await manager.getRepository(EmployeeEntity).findOne({
         where: { uid },
         select: {
@@ -30,39 +40,53 @@ export class AuthService {
         throw new UnauthorizedException('账号或密码错误')
       }
 
-      // 验证密码逻辑
       const isMatch = await verifyPassword(user.passwordHash, password)
       if (!isMatch) {
         throw new UnauthorizedException('账号或密码错误')
       }
 
-      const id = randomUUIDv7()
-      const expiresAt = new Date(new Date().getTime() + 90 * 24 * 60 * 60 * 60)
+      // sessionId 标识这次登录，两份凭证共用。refreshId 只标识这次签发的刷新凭证。
+      const sessionId = randomUUIDv7()
+      const refreshId = randomUUIDv7()
+      // JWT 的签发时间 iat 以秒为单位，Date 用毫秒。以同一个 iat 起算，
+      // 让刷新凭证的到期时间 exp、数据库的 expiresAt 和 Cookie 的 Expires 对齐。
+      // Issued At（签发时间） 的缩写，
+      const iat = Math.floor(Date.now() / 1000)
+      const sessionExpiresAt = new Date((iat + SESSION_SECONDS) * 1000)
+      const refreshTokenExpiresAt = new Date((iat + REFRESH_SECONDS) * 1000)
 
-      const authSession = await manager.getRepository(AuthSessionEntity).insert({
-        id: id,
+      // 刷新凭证通过外键引用会话，所以先写会话，再用同一个 sessionId 关联凭证。
+      await manager.getRepository(AuthSessionEntity).insert({
+        id: sessionId,
         employeeId: user.id,
-        expiresAt: expiresAt,
+        expiresAt: sessionExpiresAt,
       })
 
-      const accessToken = await this.jwtService.signAsync({ sub: user.id, type: access })
-      const refreshToken = await this.jwtService.signAsync({ sub: user.id, type: access })
+      // sub 标识员工，type 区分用途，jti 唯一标识每一份凭证。
+      const base = { sub: user.id, sessionId, iat }
+      // 访问凭证沿用 AuthModule 注册 JwtModule 时设置的密钥和有效期。
+      const accessToken = await this.jwtService.signAsync(
+        { ...base, type: 'access', jti: randomUUIDv7() },
+        { algorithm: 'HS256' },
+      )
+      // 只为这次签发覆盖默认密钥和有效期。刷新凭证的 jti 同时作为数据库记录的主键。
+      const refreshSecret = this.config.getOrThrow('jwtConfig.refreshSecret', { infer: true })
+      const refreshToken = await this.jwtService.signAsync(
+        { ...base, type: 'refresh', jti: refreshId },
+        { algorithm: 'HS256', secret: refreshSecret, expiresIn: REFRESH_SECONDS },
+      )
 
-      const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex')
-
-      manager.getRepository(RefreshTokenEntity).insert({
-        id: randomUUIDv7(),
-        sessionId: id,
-        tokenHash: refreshTokenHash,
+      // 刷新凭证只存哈希。续期时对 Cookie 中的完整 JWT 做同样的计算，就能查到这条记录。
+      const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
+      // await 让写入错误传回事务回调，避免在写入结果确定前就返回成功。
+      await manager.getRepository(RefreshTokenEntity).insert({
+        id: refreshId,
+        sessionId,
+        tokenHash,
+        expiresAt: refreshTokenExpiresAt,
       })
 
-      return {
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-        refreshTokenExpiresAt: expiresAt,
-      }
+      return { accessToken, refreshToken, refreshTokenExpiresAt }
     })
-
-    return res
   }
 }
