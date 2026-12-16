@@ -1,0 +1,29 @@
+apps/api/test/auth.e2e-spec.ts
+  s_c83e3a45ee279f::t_e96570289f5321 130-132
+  s_c83e3a45ee279f::t_7547376d1abf0c 15,18,73-77,79-84,94-117,136,138-139,141-142,144,146
+  s_c83e3a45ee279f::t_5812627b93a20d 118-129,133-135
+  s_c83e3a45ee279f::t_198dd093a5587e 3,78,85-93,137,140,143,145
+apps/api/src/modules/auth/auth.controller.ts
+  h_67f487dacd1d7d 11-12,62-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "1c279a9807585f0f12c73a5b37335cda8b84d615",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_c83e3a45ee279f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27eb2-26c5-7172-a8bb-59172517b19f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
