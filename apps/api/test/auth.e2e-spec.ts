@@ -91,12 +91,34 @@ describe('登录与刷新接口', () => {
 
     it('仅凭 Cookie 续期，响应体只交付新访问凭证', async () => {
       const { refresh, previous, next } = mockRefresh()
+      const { body: document } = await request(app.getHttpServer())
+        .get('/api/v1/openapi.json')
+        .expect(200)
+      const operation = document.paths[refreshPath].post
+      expect(operation.requestBody).toBeUndefined()
+      expect(operation.security).toEqual([{ refreshToken: [] }])
+      expect(document.components.securitySchemes.refreshToken).toMatchObject({
+        in: 'cookie',
+        name: 'refresh_token',
+      })
+      expect(operation.responses['200'].headers['Set-Cookie'].required).toBe(true)
+      for (const status of [401, 403, 500]) {
+        expect(operation.responses[status]).toHaveProperty([
+          'content',
+          'application/json',
+          'schema',
+        ])
+      }
+      const contract = jsonBodyContract(
+        operation.responses['200'].content['application/json'].schema,
+      )
       const response = await request(app.getHttpServer())
         .post(refreshPath)
         .set('Cookie', `theme=light; refresh_token=${previous}`)
         .expect(200)
 
       expect(refresh.mock.calls.length).toBe(1)
+      expect(contract.safeParse(response.body).success).toBe(true)
       expect(refresh.mock.calls[0][0] === previous).toBe(true)
       expect(response.body.data === next.accessToken).toBe(true)
       expect(response.text.includes(next.refreshToken)).toBe(false)
@@ -113,6 +135,29 @@ describe('登录与刷新接口', () => {
     it('缺少 Cookie 时返回 401，不修改 Cookie', async () => {
       const response = await request(app.getHttpServer()).post(refreshPath).expect(401)
       expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+    })
+
+    it('跨来源请求不能使用现有 Cookie 续期', async () => {
+      const { previous, refresh } = mockRefresh()
+      const response = await request(app.getHttpServer())
+        .post(refreshPath)
+        .set('Cookie', `refresh_token=${previous}`)
+        .set('Origin', 'https://other.example.test')
+        .expect(403)
+      expect(refresh.mock.calls.length).toBe(0)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+    })
+
+    it('续期服务异常返回 500，不清空或替换原 Cookie', async () => {
+      const { previous, refresh } = mockRefresh()
+      refresh.mockRejectedValueOnce(new Error('模拟刷新事务提交失败'))
+      const response = await request(app.getHttpServer())
+        .post(refreshPath)
+        .set('Cookie', `refresh_token=${previous}`)
+        .expect(500)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+      expect(Object.hasOwn(response.body, 'data')).toBe(false)
+      expect(response.text.includes(previous)).toBe(false)
     })
 
     it('Cookie 中的刷新凭证签名正确但已过期时返回 401，不覆盖 Cookie', async () => {

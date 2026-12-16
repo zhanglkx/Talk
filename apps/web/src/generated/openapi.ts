@@ -158,6 +158,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/refresh': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * 刷新登录凭证
+     * @description 使用浏览器携带的刷新凭证续期，无需请求体。成功后旧凭证失效，失败时不覆盖 Cookie。
+     */
+    post: operations['AuthController_refreshToken']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1044,6 +1064,66 @@ export interface operations {
         }
       }
       /** @description 登录失败，未下发刷新凭证 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+    }
+  }
+  AuthController_refreshToken: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。 */
+      200: {
+        headers: {
+          'X-Request-Id': string
+          /** @description refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure */
+          'Set-Cookie': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            data: string
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 刷新凭证或会话无效，请重新登录 */
+      401: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求来源不受信任 */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 续期失败，未下发刷新凭证 */
       500: {
         headers: {
           /** @description 与响应体中的 requestId 相同 */
