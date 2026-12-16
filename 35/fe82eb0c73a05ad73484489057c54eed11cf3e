@@ -1,0 +1,35 @@
+apps/api/src/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.ts
+  s_cf48f88cdc0a92::t_0368bce4ff2be3 1,4-30
+  s_cf48f88cdc0a92::t_b7d6c078ef2fae 2-3,31
+apps/api/test/auth.e2e-spec.ts
+  s_cf48f88cdc0a92::t_f1897aaec2df51 10,37-40
+docs/plan/W04-双Token与角色权限.md
+  s_cf48f88cdc0a92::t_8e71f2afbc90aa 242,244
+  s_cf48f88cdc0a92::t_56d5d43dd18b7d 241,243,245-246
+  s_cf48f88cdc0a92::t_803be6a93bef5b 247-251
+apps/api/src/modules/auth/auth.module.ts
+  h_67f487dacd1d7d 9-11,22
+apps/api/test/unit/auth-module.spec.ts
+  s_cf48f88cdc0a92::t_f1897aaec2df51 4-6,8,10,12-21,29-35,38-39,41-49,52-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "35fe82eb0c73a05ad73484489057c54eed11cf3e",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_cf48f88cdc0a92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca0-c0ee-74a1-b0de-f8732f178950",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
