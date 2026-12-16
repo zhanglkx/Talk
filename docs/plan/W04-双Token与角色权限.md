@@ -290,4 +290,29 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S2.2 刷新
 
-待实现。按[续期设计](#轮换退出和并发)核对同一份刷新凭证只能成功使用一次，两个请求同时续期时最多一个成功。
+2026-12-16 **刷新接口草稿初审未通过**。在 `apps/api` 用 Node 26.13.0 检查。仅补充测试，未改后端实现。沙箱内监听端口和连接测试库被拒，获准后重跑，以下为重跑结果。
+
+- `tsc --noEmit --incremental false -p tsconfig.json` 未通过，[服务](../../apps/api/src/modules/auth/auth.service.ts)读取了不存在的 `Date.tim`。oxlint 提示 `sub`、`jti` 未使用。两个测试文件的 oxlint 和 Prettier 检查通过。
+- `vitest run --config ./vitest.config.e2e.ts test/auth.e2e-spec.ts test/auth-guard.e2e-spec.ts` 通过 19/22。新增的 [3 条刷新接口测试](../../apps/api/test/auth.e2e-spec.ts)均失败。无请求体时，带 Cookie 和不带 Cookie 都返回 400。模拟 Service 成功时，仅从 JSON 提交凭证也能进入服务，返回 200 并把新刷新凭证写进了响应体。
+- `vitest run --config ./vitest.config.integration.ts test/auth-service.integration-spec.ts` 仅连接本机 `expense_test`，通过 6/10。新增的 [4 条服务测试](../../apps/api/test/auth-service.integration-spec.ts)均失败。有效会话被当成过期，两个并发调用均返回 401。过期会话读取未加载的员工时报错，查不到会话时直接解构空结果也报错。
+- 对照[续期设计](#轮换退出和并发)，还缺少会话加锁、锁内复核凭证和员工、标记旧凭证已用、保存新哈希及按会话截止时间限制签发。正常续期在时间判断处中断，尚未验证成功后的轮换、并发互斥、失败回滚和浏览器行为。保留在 S2.2。
+
+2026-12-16 **Cookie 读取和过期判断复验通过，S2.2 仍在进行中**。在 `apps/api` 用 Node 26.13.0 复跑上面的类型检查、接口和连库测试。类型检查通过。oxlint 仍提示未使用的 `RefreshDto`、`refreshSchema`、`sub` 和 `jti`。
+
+- [接口和守卫测试](../../apps/api/test/auth.e2e-spec.ts)通过 23/23。上次失败的 3 项均通过。模拟 Service 成功时，只带 Cookie 即可续期，响应体只交付访问凭证。缺少 Cookie 或仅在 JSON 中传凭证均返回 401。新增 1 项使用真实验签，确认过期的刷新凭证触发 `TokenExpiredError`，返回 401 且不覆盖 Cookie。
+- 本机 `expense_test` 的[登录与刷新服务测试](../../apps/api/test/auth-service.integration-spec.ts)通过 7/10。会话过期时已返回 401。正常续期和并发续期在读取 `employee.id` 时抛出异常，当前查询没有加载员工关联。查不到会话时解构 `sessionData[0]` 仍报错。尚未验证轮换成功、并发互斥、失败回滚及浏览器续期。
+
+2026-12-16 **会话判空复验通过，员工关联和凭证轮换未通过**。在 `apps/api` 用 Node 26.13.0 复跑上述检查。工作区的 [AuthService](../../apps/api/src/modules/auth/auth.service.ts) 在第 138 行把员工实体类传给了 `relations`，类型检查报 TS2559。oxlint 提示 `sub`、`jti` 未使用，相关文件格式检查通过。
+
+- 接口和守卫测试 23/23 通过，刷新成功场景模拟了 Service。新增会话已撤销、员工被停用和旧凭证已使用三项[连库测试](../../apps/api/test/auth-service.integration-spec.ts)。本机 `expense_test` 复跑 `vitest run --config ./vitest.config.integration.ts test/auth-service.integration-spec.ts --no-fsModuleCache --no-cache`，工作区代码通过 9/13。会话不存在、已过期或已撤销均返回 401。另四项都在读取未加载的 `employee.id` 时抛出异常。
+- **仅在测试进程中对照查询选项**。按关联属性加载员工后，类型错误消失，但联表查询缺少会话主键。关闭编译缓存，补选会话主键并指定员工 ID 和启用状态后，查询能执行，旧凭证的使用时间仍为空。两个并发调用都成功，停用员工和已用凭证也能续期。未改业务源码，尚未验证新凭证期限、失败回滚及浏览器续期。保留在 S2.2。
+
+2026-12-16 **关联配置已通过类型检查，会话查询仍缺主键，S2.2 未通过**。在 `apps/api` 用 Node 26.13.0 复跑上述检查，Vitest 均关闭编译和结果缓存。类型和格式检查通过，oxlint 提示 `sub`、`jti` 未使用。接口和守卫测试 23/23 通过，成功场景模拟了刷新服务。
+
+- [连库测试](../../apps/api/test/auth-service.integration-spec.ts)将到期时间与轮换写入分开验证，增加哈希不匹配场景。本机 `expense_test` 运行工作区代码通过 6/15。9 条刷新用例均在[会话查询](../../apps/api/src/modules/auth/auth.service.ts)报 `column distinctAlias.AuthSessionEntity_id does not exist`。已选员工主键，未选会话主键。
+- **测试进程内对照**。仅补选会话主键、补选主键并对会话加悲观写锁，两组均通过 10/15。停用员工、会话缺失、过期及撤销均返回 401。旧凭证的使用时间仍为空，已使用或哈希不匹配的凭证仍可续期，并发两次都成功。会话剩 5 分钟时，访问凭证仍签发 15 分钟，刷新凭证和 Cookie 到期时间仍按 7 天计算。未修改业务源码，写入失败回滚及浏览器续期待验证。
+
+2026-12-16 **会话查询和写锁已能执行，正常续期误返 401**。在 `apps/api` 用 Node 26.13.0 复跑上述类型、oxlint、格式、接口和连库检查。静态检查通过。接口和守卫 23/23 通过，成功场景模拟了刷新服务。本机 `expense_test` 的[登录与刷新服务测试](../../apps/api/test/auth-service.integration-spec.ts)通过 12/15。
+
+- [刷新服务](../../apps/api/src/modules/auth/auth.service.ts)把刷新凭证编号 `jti` 与会话主键比较，导致正常续期和仅剩 5 分钟的会话都被拒绝，并发调用均返回 401。登录时二者分别生成，[登录测试](../../apps/api/test/auth-service.integration-spec.ts)已核对 `jti` 对应刷新凭证记录的主键。
+- 仅在测试进程中把这一处替换为会话编号与会话主键比较，复跑通过 10/15。已用凭证和哈希不匹配的用例原先因错误比较而返回 401，对照时均能续期。并发两次都成功，旧记录使用时间仍为空。会话仅剩 5 分钟时，两种凭证仍分别签发 15 分钟和 7 天。未修改业务源码，待实现锁内凭证核对、轮换写入及有效期限制后复验。写入失败回滚和浏览器续期未验证，保留在 S2.2。
