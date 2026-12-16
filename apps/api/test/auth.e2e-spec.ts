@@ -33,7 +33,9 @@ describe('登录接口签发短期 JWT', () => {
     const repository = {
       findOne: ({ where }: { where: { uid: string } }) => employees.get(where.uid) ?? null,
     }
-    const manager = { getRepository: () => repository }
+    // 表约束和事务回滚由连库测试验证。接口测试让两次写入走到签发和响应阶段。
+    const insert = vi.fn().mockResolvedValue({})
+    const manager = { getRepository: () => ({ ...repository, insert }), insert }
     // 保留 forFeature 创建仓库所需的数据源，只替换登录事务，不连接数据库。
     const db = Object.assign(new DataSource({ type: 'postgres', database: 'expense_test' }), {
       transaction: (work: (em: typeof manager) => unknown) => work(manager),
@@ -79,11 +81,12 @@ describe('登录接口签发短期 JWT', () => {
     })
     const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {})
     try {
-      vi.spyOn(app.get(JwtService), 'signAsync').mockRejectedValueOnce(cause)
+      const sign = vi.spyOn(app.get(JwtService), 'signAsync').mockRejectedValueOnce(cause)
       const response = await request(app.getHttpServer())
         .post(path)
         .send({ uid: first.uid, password })
         .expect(500)
+      expect(sign.mock.calls.length).toBeGreaterThan(0)
       const requestId = response.get('X-Request-Id')
       expect(requestId).toMatch(/\S/)
       expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)

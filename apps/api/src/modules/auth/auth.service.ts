@@ -4,6 +4,9 @@ import { type DataSource } from 'typeorm'
 import { verifyPassword } from '@/common/security/password-hash.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 import { JwtService } from '@nestjs/jwt'
+import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
+import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
+import { randomUUIDv7, createHash } from 'node:crypto'
 
 @Injectable()
 export class AuthService {
@@ -33,9 +36,31 @@ export class AuthService {
         throw new UnauthorizedException('账号或密码错误')
       }
 
-      const jwt = this.jwtService.signAsync({ sub: user.id })
+      const id = randomUUIDv7()
+      const expiresAt = new Date(new Date().getTime() + 90 * 24 * 60 * 60 * 60)
 
-      return jwt
+      const authSession = await manager.getRepository(AuthSessionEntity).insert({
+        id: id,
+        employeeId: user.id,
+        expiresAt: expiresAt,
+      })
+
+      const accessToken = await this.jwtService.signAsync({ sub: user.id, type: access })
+      const refreshToken = await this.jwtService.signAsync({ sub: user.id, type: access })
+
+      const refreshTokenHash = createHash('sha256').update(refreshToken).digest('hex')
+
+      manager.getRepository(RefreshTokenEntity).insert({
+        id: randomUUIDv7(),
+        sessionId: id,
+        tokenHash: refreshTokenHash,
+      })
+
+      return {
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        refreshTokenExpiresAt: expiresAt,
+      }
     })
 
     return res

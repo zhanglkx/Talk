@@ -1,4 +1,4 @@
-import { randomBytes, randomUUIDv7 } from 'node:crypto'
+import { createHash, randomBytes, randomUUIDv7 } from 'node:crypto'
 import { HttpException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { DataSource } from 'typeorm'
@@ -6,7 +6,10 @@ import { hashPassword } from '@/common/security/password-hash.js'
 import { readJwtConfig } from '@/config/environment.js'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
+import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
+import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
@@ -16,13 +19,14 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
   const db = new DataSource({
     type: 'postgres',
     ...readTestDatabaseConnection(process.env),
-    entities: [DepartmentEntity, EmployeeEntity],
+    entities: [DepartmentEntity, EmployeeEntity, AuthSessionEntity, RefreshTokenEntity],
     synchronize: false,
     schema,
     extra: { options: `-c search_path=${schema}` },
   })
   const { secret, expiresIn } = readJwtConfig(process.env)
-  const service = new AuthService(db, new JwtService({ secret, signOptions: { expiresIn } }))
+  const jwt = new JwtService({ secret, signOptions: { expiresIn } })
+  const service = new AuthService(db, jwt)
   const activeId = randomUUIDv7()
   const activeUid = randomUUIDv7()
   const disabledUid = randomUUIDv7()
@@ -38,6 +42,7 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
       created = true
       expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await new CreateAuthSessionsAndRefreshTokens1797391945077().up(runner)
       const departmentId = randomUUIDv7()
       await runner.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
       for (const uid of [activeUid, disabledUid]) {
@@ -63,12 +68,58 @@ describe('登录服务的员工查询和密码验证（PostgreSQL）', () => {
     }
   })
 
-  it('启用员工用带首尾空格的原密码登录，凭证标识数据库中的员工主键', async () => {
-    const token = await service.login(activeUid, password)
+  it('原密码保留首尾空格，登录后能按刷新凭证哈希查回本次会话和员工', async () => {
+    const before = Date.now()
+    const { accessToken, refreshToken, refreshTokenExpiresAt } = await service.login(
+      activeUid,
+      password,
+    )
+    const after = Date.now()
     const verifier = new JwtService({ secret })
-    const claims = await verifier.verifyAsync<{ sub: string; iat: number; exp: number }>(token)
+    const claims = await verifier.verifyAsync<{
+      sub: string
+      iat: number
+      exp: number
+      type: string
+      sessionId: string
+    }>(accessToken)
     expect(claims.sub).toBe(activeId)
+    expect(claims.type).toBe('access')
     expect(claims.exp - claims.iat).toBe(expiresIn)
+    expect(accessToken === refreshToken).toBe(false)
+    const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
+    const row = await db.manager.findOneOrFail(RefreshTokenEntity, {
+      where: { tokenHash },
+      relations: { session: true },
+    })
+    expect(row.sessionId).toBe(claims.sessionId)
+    expect(row.session.employeeId).toBe(activeId)
+    expect(row.session.revokedAt).toBeNull()
+    expect(row.usedAt).toBeNull()
+    expect(row.expiresAt).toEqual(refreshTokenExpiresAt)
+    // JWT 的时间精度是秒，允许向下取整带来的不足一秒偏差。
+    for (const [expiry, days] of [
+      [row.expiresAt, 7],
+      [row.session.expiresAt, 30],
+    ] as const) {
+      const issuedAt = expiry.getTime() - days * 86_400_000
+      expect(issuedAt).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000)
+      expect(issuedAt).toBeLessThanOrEqual(after)
+    }
+  })
+
+  it('签发失败时原样抛出错误，不留下会话和刷新凭证', async () => {
+    const count = () =>
+      Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
+    const before = await count()
+    const failure = new Error('模拟签发失败')
+    const sign = vi.spyOn(jwt, 'signAsync').mockRejectedValueOnce(failure)
+    try {
+      await expect(service.login(activeUid, password)).rejects.toBe(failure)
+      expect(await count()).toEqual(before)
+    } finally {
+      sign.mockRestore()
+    }
   })
 
   async function expectUnauthorized(uid: string, input: string) {

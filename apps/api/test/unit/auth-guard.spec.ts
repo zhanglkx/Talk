@@ -15,7 +15,8 @@ describe('登录守卫', () => {
   const signer = new JwtService({ secret, signOptions: { expiresIn: 900 } })
   const verifier = new JwtService({ secret })
   const sub = randomUUIDv7()
-  const token = signer.sign({ sub })
+  const access = { sub, type: 'access', sessionId: randomUUIDv7(), jti: randomUUIDv7() }
+  const token = signer.sign(access)
   let moduleRef: TestingModule
   let guard: AuthGuard
 
@@ -49,7 +50,13 @@ describe('登录守卫', () => {
   it('两名员工同时访问时，只把各自凭证的员工主键写入当前请求', async () => {
     const secondId = randomUUIDv7()
     const first = createRequest(`Bearer ${token}`)
-    const second = createRequest(`bearer ${signer.sign({ sub: secondId })}`)
+    const secondToken = signer.sign({
+      sub: secondId,
+      type: 'access',
+      sessionId: randomUUIDv7(),
+      jti: randomUUIDv7(),
+    })
+    const second = createRequest(`bearer ${secondToken}`)
     const results = await Promise.all([
       guard.canActivate(first.context),
       guard.canActivate(second.context),
@@ -84,13 +91,18 @@ describe('登录守卫', () => {
     ['凭证后有额外内容', `Bearer ${token} extra`],
     ['凭证格式错误', 'Bearer invalid'],
     ['凭证内容不是合法 JSON', `Bearer ${token.split('.')[0]}.${malformedPayload}.invalid`],
-    ['签名密钥不匹配', `Bearer ${signer.sign({ sub }, { secret: randomBytes(32) })}`],
-    ['使用非约定签名算法', `Bearer ${signer.sign({ sub }, { algorithm: 'HS384' })}`],
-    ['凭证已过期', `Bearer ${signer.sign({ sub }, { expiresIn: -1 })}`],
-    ['凭证尚未生效', `Bearer ${signer.sign({ sub }, { notBefore: 300 })}`],
-    ['没有到期时间', `Bearer ${new JwtService({ secret }).sign({ sub })}`],
-    ['没有员工主键', `Bearer ${signer.sign({})}`],
-    ['员工主键格式不符', `Bearer ${signer.sign({ sub: 'invalid' })}`],
+    ['签名密钥不匹配', `Bearer ${signer.sign(access, { secret: randomBytes(32) })}`],
+    ['使用非约定签名算法', `Bearer ${signer.sign(access, { algorithm: 'HS384' })}`],
+    ['凭证已过期', `Bearer ${signer.sign(access, { expiresIn: -1 })}`],
+    ['凭证尚未生效', `Bearer ${signer.sign(access, { notBefore: 300 })}`],
+    ['没有到期时间', `Bearer ${new JwtService({ secret }).sign(access)}`],
+    ['没有员工主键', `Bearer ${signer.sign({ ...access, sub: undefined })}`],
+    ['员工主键格式不符', `Bearer ${signer.sign({ ...access, sub: 'invalid' })}`],
+    // 刻意使用能通过验签的密钥，单独验证守卫会检查凭证用途及必填字段。
+    ['签名有效但用途为刷新', `Bearer ${signer.sign({ ...access, type: 'refresh' })}`],
+    ['没有凭证用途', `Bearer ${signer.sign({ ...access, type: undefined })}`],
+    ['没有会话标识', `Bearer ${signer.sign({ ...access, sessionId: undefined })}`],
+    ['没有凭证唯一标识', `Bearer ${signer.sign({ ...access, jti: undefined })}`],
   ])('%s 时返回 401，未写入身份', async (_, authorization) => {
     const { context, request } = createRequest(authorization)
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException)

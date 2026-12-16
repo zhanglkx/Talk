@@ -256,3 +256,15 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - 查询 PostgreSQL 系统目录核对 11 个字段。两个 UUID 主键、两条外键和哈希唯一约束均生效。时间列都是 `timestamptz`，创建时间默认 `now()`，仅撤销时间和使用时间可空。`token_hash` 为 `varchar(64)`，数据库限制最大长度，哈希生成由后续登录逻辑负责。
 - 运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts`，[新增连库测试](../../apps/api/test/auth-session.integration-spec.ts)单跑 20/20，全量集成 94/94。通过应用数据源验证关联读写、多会话、多凭证、主键更新级联和删除保护。重复主键或哈希、错误外键、9 个必填列写空、哈希超长分别按预期返回 `23505`、`23503`、`23502`、`22001`。在独立 schema 升级、回滚、再升级均保留员工。
 - 测试后两张新表均为 0 行，临时 schema 已清理。原有员工 50 人、部门 4 个、报销类型 1 个、报销单及明细均 0 行，数量与迁移前一致。API 单测 128/128、类型检查、oxlint 和相关文件 Prettier 检查通过。双 Token 签发和登录事务失败回滚尚未实现或验证。
+
+2026-12-16 **S2.1 双 Token 登录草稿初审未通过**。本次检查[登录服务](../../apps/api/src/modules/auth/auth.service.ts)及相关调用方，未改业务代码。
+
+- 在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`、`oxlint --type-aware` 和 `prettier --check`。返回对象缺两处逗号，类型检查、格式检查、认证模块单测和登录与守卫接口测试均受阻。oxlint 还检出刷新凭证写入未等待。
+- 仅在内存补逗号后复查，Nest 无法注入会话实体。TypeScript 还检出用途变量未定义、哈希输入为 Promise、从插入结果读取实体字段，以及旧测试对构造参数和返回类型的假设不再成立。会话到期时间被拼成字符串，刷新凭证缺少必填的到期时间，两次签发未区分用途和有效期。使用模拟的服务成功结果调用 Controller 和响应拦截器，刷新凭证字段进入响应体，未设置 Cookie。
+- 运行 `node node_modules/vitest/vitest.mjs run test/unit/auth-guard.spec.ts`，17 项通过，[新增 4 项](../../apps/api/test/unit/auth-guard.spec.ts)失败。签名有效时，刷新用途或分别缺少用途、会话标识、凭证唯一标识，均获放行。该测试文件的 oxlint 和 Prettier 通过。真实登录、事务失败回滚和浏览器 Cookie 尚未验证，留在 S2.1。
+
+2026-12-16 **S2.1 登录服务第二次复查未通过**。实体注入、插入结果误用、两次签发等待和返回对象语法已修正。更新登录测试的数据源、返回类型和模拟写入，增加签发失败回滚与刷新凭证交付检查，未改业务代码。
+
+- 在 `apps/api` 运行 `tsc --noEmit --incremental false -p tsconfig.json`，剩余两处未定义的 `access`。登录服务的 Prettier 检查通过，oxlint 报刷新凭证写入未等待、会话插入结果未使用。当前时间算式折合 5.4 天，会话要求 30 天。刷新凭证写入缺少到期时间，返回值也未区分两种期限。
+- 用 Node 26.13.0 运行 Vitest。认证模块与守卫单测 19/23，原有 4 项用途和必填字段检查仍失败。用 `vitest.config.e2e.ts` 跑登录和守卫接口测试 13/16，两名员工正确登录均返回 500，模拟签发异常的用例也未到达签发调用。
+- 用 `vitest.config.integration.ts` 在本机 `expense_test` 运行 `auth-service.integration-spec.ts` 和 `auth.integration-spec.ts`，5/8 通过。三类登录拒绝均通过。正确登录与模拟签发失败均提前遇到未定义变量，无法验收事务回滚。模拟成功结果的 HTTP 测试确认刷新凭证进入响应体。仅在内存副本用临时密钥和模拟事务核对建议的时间、双凭证签发、哈希和写入错误传递，未验证修正后的真实连库登录和浏览器行为。

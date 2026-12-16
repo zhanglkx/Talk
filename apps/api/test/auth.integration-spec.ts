@@ -38,8 +38,13 @@ describe('登录路由与模块注册', () => {
   })
 
   it('登录成功返回 200，服务收到去除首尾空白的账号和原始密码', async () => {
-    const token = randomBytes(24).toString('base64url')
-    const login = vi.spyOn(app.get(AuthService), 'login').mockResolvedValue(token)
+    const accessToken = randomBytes(24).toString('base64url')
+    const refreshToken = randomBytes(24).toString('base64url')
+    const login = vi.spyOn(app.get(AuthService), 'login').mockResolvedValue({
+      accessToken,
+      refreshToken,
+      refreshTokenExpiresAt: new Date(Date.now() + 7 * 86_400_000),
+    })
     const uid = randomUUIDv7()
     const password = ` ${randomBytes(24).toString('base64url')} `
     const response = await request(app.getHttpServer())
@@ -53,7 +58,18 @@ describe('登录路由与模块注册', () => {
     expect(receivedUid === uid).toBe(true)
     expect(receivedPassword === password).toBe(true)
     expect(response.text.includes(password.trim())).toBe(false)
-    expect(response.body.data === token).toBe(true)
+    expect(response.text.includes(refreshToken)).toBe(false)
+    expect(response.body.data === accessToken).toBe(true)
+    const cookies: unknown = response.headers['set-cookie']
+    if (!Array.isArray(cookies)) throw new Error('未下发刷新凭证 Cookie')
+    const cookie = cookies.find(
+      (value: unknown): value is string =>
+        typeof value === 'string' && value.startsWith(`refresh_token=${refreshToken};`),
+    )
+    const attributes = cookie?.split('; ').slice(1) ?? []
+    expect(attributes.includes('HttpOnly')).toBe(true)
+    expect(attributes.includes('Path=/api/v1/auth')).toBe(true)
+    expect(attributes.includes('SameSite=Strict')).toBe(true)
   })
 
   it('匿名请求能到达注册的登录服务，并沿用服务的 401 响应', async () => {
