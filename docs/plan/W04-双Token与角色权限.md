@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S2.1 登录](#s21-登录)验收通过。当前在 [S2.2 刷新](#s22-刷新)，下一步实现刷新凭证轮换。
+[S2.2 刷新](#s22-刷新)验收通过。当前在 [S2.3 退出](#s23-退出)，下一步撤销当前会话并清除 Cookie。
 
 ## 目标与验收
 
@@ -290,6 +290,16 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S2.2 刷新
 
+2026-12-16 **验收通过**。员工可用浏览器保存的 Cookie 续期。每次成功后旧凭证失效，沿用原会话，不能延长登录时确定的 30 天期限。
+
+- [刷新服务](../../apps/api/src/modules/auth/auth.service.ts)分别核对员工、会话和刷新凭证的编号。取得会话写锁后再检查时间和状态。条件更新只接受未使用、未到期且哈希匹配的旧记录。标记已用和保存新哈希共用一个事务。[控制器](../../apps/api/src/modules/auth/auth.controller.ts)在事务成功后才替换 Cookie，响应体只交付访问凭证。
+- [连库测试](../../apps/api/test/auth-service.integration-spec.ts)确认同一凭证同时续期只有一次成功。会话已撤销、员工停用、凭证已用、过期、编号或哈希不匹配均拒绝续期。模拟新凭证插入失败，旧凭证仍可重试。会话剩 5 分钟时两份凭证和 Cookie 都在会话截止时到期。[草稿归属测试](../../apps/api/test/expense-report-ownership.integration-spec.ts)验证连续续期后仍只返回本人草稿，重用旧 Cookie 返回 401 且不覆盖新 Cookie。
+- 用独立 Chrome 无头窗口访问本机临时测试页，登录及两次无请求体的续期都返回 200，三份访问凭证互不相同。页面脚本读不到刷新 Cookie。数据库仅一条会话，三份刷新凭证中两份已用。测试后清理临时浏览器配置和测试空间。未验证生产 HTTPS，页面自动恢复登录留到 S3.1。
+- Node 26.13.0 下在两端运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，API 单测 139/139，Web 59/59。API 指定 `vitest.config.e2e.ts` 通过 110/110，指定 `vitest.config.integration.ts` 仅连接本机 `expense_test` 通过 111/111。两端类型、oxlint、改动源码格式和构建通过。Vite 仍提示一个 523.22 kB 的 JS 文件超过 500 kB。按[接口契约](../../apps/api/src/modules/auth/auth.openapi.ts)从临时 API 运行两次 openapi-typescript，[Web 类型](../../apps/web/src/generated/openapi.ts)一致。
+
+<details>
+<summary>刷新接口修正前的评审记录</summary>
+
 2026-12-16 **刷新接口草稿初审未通过**。在 `apps/api` 用 Node 26.13.0 检查。仅补充测试，未改后端实现。沙箱内监听端口和连接测试库被拒，获准后重跑，以下为重跑结果。
 
 - `tsc --noEmit --incremental false -p tsconfig.json` 未通过，[服务](../../apps/api/src/modules/auth/auth.service.ts)读取了不存在的 `Date.tim`。oxlint 提示 `sub`、`jti` 未使用。两个测试文件的 oxlint 和 Prettier 检查通过。
@@ -316,3 +326,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 - [刷新服务](../../apps/api/src/modules/auth/auth.service.ts)把刷新凭证编号 `jti` 与会话主键比较，导致正常续期和仅剩 5 分钟的会话都被拒绝，并发调用均返回 401。登录时二者分别生成，[登录测试](../../apps/api/test/auth-service.integration-spec.ts)已核对 `jti` 对应刷新凭证记录的主键。
 - 仅在测试进程中把这一处替换为会话编号与会话主键比较，复跑通过 10/15。已用凭证和哈希不匹配的用例原先因错误比较而返回 401，对照时均能续期。并发两次都成功，旧记录使用时间仍为空。会话仅剩 5 分钟时，两种凭证仍分别签发 15 分钟和 7 天。未修改业务源码，待实现锁内凭证核对、轮换写入及有效期限制后复验。写入失败回滚和浏览器续期未验证，保留在 S2.2。
+
+</details>
+
+### S2.3 退出
+
+待实现。按[退出接口约定](#三个接口)和[并发场景](#轮换退出和并发)验证主动退出、重复退出、刷新与退出同时发生，以及其他设备的独立会话不受影响。
