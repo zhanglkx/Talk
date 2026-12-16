@@ -150,6 +150,7 @@ export interface paths {
     }
     get?: never
     put?: never
+    /** 员工登录 */
     post: operations['AuthController_login']
     delete?: never
     options?: never
@@ -971,11 +972,87 @@ export interface operations {
       }
     }
     responses: {
+      /** @description data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。 */
       200: {
         headers: {
+          'X-Request-Id': string
+          /** @description refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure */
+          'Set-Cookie': string
           [name: string]: unknown
         }
-        content?: never
+        content: {
+          'application/json': {
+            data: string
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 登录参数有误 */
+      400: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 账号或密码错误 */
+      401: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求来源不受信任 */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求体过大 */
+      413: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 登录请求需使用 JSON */
+      415: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 登录失败，未下发刷新凭证 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
       }
     }
   }

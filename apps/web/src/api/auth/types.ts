@@ -1,4 +1,5 @@
 import type { operations } from '@/generated/openapi.ts'
 
-export type LoginInput =
-  operations['AuthController_login']['requestBody']['content']['application/json']
+type Login = operations['AuthController_login']
+export type LoginInput = Login['requestBody']['content']['application/json']
+export type AccessToken = Login['responses'][200]['content']['application/json']['data']

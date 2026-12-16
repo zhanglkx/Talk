@@ -3,8 +3,8 @@
 调用方向：页面 / 业务 Hook → `@/api/index.ts` → 业务 API → `http/client.ts` → Axios。
 
 - `http/client.ts` 统一管理 `/api/v1` 前缀、10 秒默认超时和 AbortSignal。成功 JSON 采用 `{ data, requestId }` 格式，客户端检查这两项后只返回 `data`。204 空响应返回 `undefined`。每次调用发送一次请求，重试由调用层按业务语义决定。
-- `auth/` 的 `authApi.login` 通过匿名请求提交账号和密码。账号去掉首尾空白，密码按原样发送。请求类型来自 OpenAPI。登录成功的响应模型尚未提供，模块检查解包后的凭证字符串。登录失败的 401 由登录页处理。
-- 登录成功后，凭证只保存在 [Zustand 内存状态](../auth/session.ts)。公共 HTTP 客户端在每次受保护请求发出前读取当前凭证，设置 Bearer 请求头。刷新页面后需重新登录。
+- `auth/` 的 `authApi.login` 通过匿名请求提交账号和密码。账号去掉首尾空白，密码按原样发送。请求和返回类型来自 OpenAPI，模块检查解包后的访问凭证字符串。登录失败的 401 由登录页处理。
+- 登录成功后，访问凭证只保存在 [Zustand 内存状态](../auth/session.ts)。公共 HTTP 客户端在每次受保护请求发出前读取当前凭证，设置 Bearer 请求头。浏览器单独保存 HttpOnly 刷新凭证 Cookie。页面续期尚未接入，刷新页面后仍需重新登录。
 - 受保护请求返回 401 时，只结束发起该请求的那次登录。页面空闲时按 JWT 的 `exp` 提醒重新登录，服务端仍负责验签。主动退出和过期都会取消这次登录的在途请求，路由回到登录页。每次登录使用独立的查询缓存，离开业务布局时清空。取消请求不能撤销服务端已经完成的写入。
 - `http/errors.ts`：将错误转为 `ApiError`，保留 `kind`、HTTP `status`、服务端提供的整数错误码 `code`、`requestId` 和可选的 `fieldErrors`（每项 `path` + `message`，结构不合格时整组忽略，5xx 不保留）。兼容当前 Nest 错误和校验提示数组；5xx 使用统一提示。错误对象不保存原始请求体和认证配置。
 - `health/`、`expense-types/`、`expense-reports/` 各自维护方法和业务类型别名，通过公共 HTTP 客户端收发请求。输入、查询参数及返回数据的类型来自生成文件。
