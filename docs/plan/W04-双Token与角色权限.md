@@ -249,3 +249,10 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 - pnpm 嵌套构建仍使用 Node 20.11.1，因缺少 `styleText` 退出。在 `apps/api` 下改用 Node 26.13.0 直接执行 `node node_modules/@nestjs/cli/bin/nest.js build` 和 `node scripts/migration.mjs migration:generate -d dist/database/data-source.js src/database/migrations/CreateAuthSessionsAndRefreshTokens`。格式化后重新构建、API 类型检查、oxlint、迁移文件 Prettier 检查和 API 单测 128/128 通过。
 - 用模拟 QueryRunner 离线核对升级和回滚各 4 条 SQL。升级只新建两张表并添加两条外键，哈希唯一，只有撤销时间和使用时间可空。回滚先移除外键，再依次删除刷新凭证表和会话表。未执行数据库升级或回滚，实际约束和读写待验证，S2.1 仍在进行中。
+
+2026-12-16 **S2.1 会话和刷新凭证建表验收通过**（`35fe82e`）。本机 `expense_test` 已执行第 5 条[迁移](../../apps/api/src/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.ts)，新建 `auth_sessions` 和 `refresh_tokens`。本次只验收数据库部分。S2.1 仍在进行中，下一步是登录成功时在同一事务创建会话和首份刷新凭证，提交后再下发双 Token。
+
+- 在 `apps/api` 使用 Node 26.13.0、`NODE_ENV=test` 和显式指定的本机测试库，运行 `node node_modules/@nestjs/cli/bin/nest.js build`、`node scripts/migration.mjs migration:run -d dist/database/data-source.js`。仅执行 1 条新迁移并提交。用 `migration:show` 确认 5/5 已执行，`migration:generate --check` 无差异。
+- 查询 PostgreSQL 系统目录核对 11 个字段。两个 UUID 主键、两条外键和哈希唯一约束均生效。时间列都是 `timestamptz`，创建时间默认 `now()`，仅撤销时间和使用时间可空。`token_hash` 为 `varchar(64)`，数据库限制最大长度，哈希生成由后续登录逻辑负责。
+- 运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts`，[新增连库测试](../../apps/api/test/auth-session.integration-spec.ts)单跑 20/20，全量集成 94/94。通过应用数据源验证关联读写、多会话、多凭证、主键更新级联和删除保护。重复主键或哈希、错误外键、9 个必填列写空、哈希超长分别按预期返回 `23505`、`23503`、`23502`、`22001`。在独立 schema 升级、回滚、再升级均保留员工。
+- 测试后两张新表均为 0 行，临时 schema 已清理。原有员工 50 人、部门 4 个、报销类型 1 个、报销单及明细均 0 行，数量与迁移前一致。API 单测 128/128、类型检查、oxlint 和相关文件 Prettier 检查通过。双 Token 签发和登录事务失败回滚尚未实现或验证。
