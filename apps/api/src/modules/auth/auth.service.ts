@@ -70,6 +70,7 @@ export class AuthService {
         { algorithm: 'HS256' },
       )
       // 只为这次签发覆盖默认密钥和有效期。刷新凭证的 jti 同时作为数据库记录的主键。
+      // 这里能取到 jwtConfig.refreshSecret 是因为 validateEnvironment 中配置了 jwtConfig: readJwtConfig(config),
       const refreshSecret = this.config.getOrThrow('jwtConfig.refreshSecret', { infer: true })
       const refreshToken = await this.jwtService.signAsync(
         { ...base, type: 'refresh', jti: refreshId },
