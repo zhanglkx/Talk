@@ -1,0 +1,39 @@
+apps/api/test/unit/employee-entity.spec.ts
+  s_63fbd788b54724::t_c7efbc67fb9fd9 1-18
+apps/api/src/database/seed-data.ts
+  h_67f487dacd1d7d 28,42,50
+apps/api/src/modules/organization/employee.entity.ts
+  h_67f487dacd1d7d 25-26
+  s_0e708c8d3c7a42::t_d754894a37b2bb 27
+apps/api/test/unit/seed-data.spec.ts
+  s_63fbd788b54724::t_c7efbc67fb9fd9 31-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "7faec3d5a9e83cd131ae9ef00ac65e4a79b8fc7e",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_0e708c8d3c7a42": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282ad-e7c1-70e1-9b4b-3b4f2d97df54",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
