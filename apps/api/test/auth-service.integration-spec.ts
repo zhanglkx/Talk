@@ -175,25 +175,25 @@ describe('认证服务（PostgreSQL）', () => {
     return Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
   }
 
+  async function loginForRefresh(uid: string = activeUid) {
+    const { refreshToken } = await service.login(uid, password)
+    const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
+    const { sessionId } = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
+    return { refreshToken, tokenHash, sessionId }
+  }
+
+  // 只保留状态码，避免并发断言失败时打印成功返回的两份凭证。
+  async function refreshStatus(token: string) {
+    try {
+      await service.refreshToken(token)
+      return 200
+    } catch (error) {
+      if (error instanceof HttpException) return error.getStatus()
+      throw error
+    }
+  }
+
   describe('刷新凭证轮换与退出', () => {
-    async function loginForRefresh() {
-      const { refreshToken } = await service.login(activeUid, password)
-      const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
-      const { sessionId } = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
-      return { refreshToken, tokenHash, sessionId }
-    }
-
-    // 只保留状态码，避免并发断言失败时打印成功返回的两份凭证。
-    async function refreshStatus(token: string) {
-      try {
-        await service.refreshToken(token)
-        return 200
-      } catch (error) {
-        if (error instanceof HttpException) return error.getStatus()
-        throw error
-      }
-    }
-
     it('重复退出只撤销本次登录，保留凭证记录和同一员工的其他会话', async () => {
       const computer = await loginForRefresh()
       const phone = await loginForRefresh()
@@ -662,5 +662,84 @@ describe('认证服务（PostgreSQL）', () => {
         await holder.release()
       }
     })
+
+    it('两台设备同时改密仅一次成功，另一台的旧会话返回 401', async () => {
+      const phone = await loginForRefresh(employeeUid)
+      const otherPassword = randomBytes(12).toString('hex') + 'Bb2!'
+      const attempts = await Promise.allSettled([
+        service.changePassword(sessionId, employeeId, password, newPassword),
+        service.changePassword(phone.sessionId, employeeId, password, otherPassword),
+      ])
+      const winner = attempts.find((attempt) => attempt.status === 'fulfilled')
+      const loser = attempts.find((attempt) => attempt.status === 'rejected')
+      if (!winner || !loser) throw new Error('两次并发改密应仅一次成功')
+      expect(loser.reason).toMatchObject({ status: 401 })
+      const expected = attempts[0] === winner ? newPassword : otherPassword
+      expect(await passwords.verifyPassword((await readEmployee()).passwordHash, expected)).toBe(
+        true,
+      )
+      expect(await refreshStatus(phone.refreshToken)).toBe(401)
+      expect(await refreshStatus(winner.value.refreshToken)).toBe(200)
+    })
+
+    it.each(['旧密码登录', '当前会话续期', '其他设备续期'])(
+      '与%s并发时，改密提交后只保留新会话',
+      async (scenario) => {
+        const phone = await loginForRefresh(employeeUid)
+        const current = scenario === '当前会话续期' ? phone.sessionId : sessionId
+        const [changeResult, concurrent] = await Promise.allSettled([
+          service.changePassword(current, employeeId, password, newPassword),
+          scenario === '旧密码登录'
+            ? service.login(employeeUid, password)
+            : service.refreshToken(phone.refreshToken),
+        ])
+        if (changeResult.status !== 'fulfilled') throw new Error('改密应成功')
+        // 登录或续期若抢先成功，签发的凭证仍属于改密前的会话。
+        if (concurrent.status === 'fulfilled') {
+          expect(await refreshStatus(concurrent.value.refreshToken)).toBe(401)
+        } else {
+          expect(concurrent.reason).toMatchObject({ status: 401 })
+        }
+        const sessions = await db.manager.findBy(AuthSessionEntity, { employeeId })
+        expect(sessions.filter((session) => !session.revokedAt)).toHaveLength(1)
+        expect(await refreshStatus(changeResult.value.refreshToken)).toBe(200)
+      },
+    )
+
+    it.each(['签发', '刷新凭证写入'])(
+      '%s失败时，密码、改密状态和全部旧会话一起回滚',
+      async (stage) => {
+        const phone = await loginForRefresh(employeeUid)
+        const previous = await readEmployee()
+        const counts = await countRecords()
+        if (stage === '签发') {
+          const failure = new Error('模拟改密签发失败')
+          const sign = vi.spyOn(jwt, 'signAsync').mockRejectedValueOnce(failure)
+          try {
+            await expect(change()).rejects.toBe(failure)
+          } finally {
+            sign.mockRestore()
+          }
+        } else {
+          // 仅拒绝独立测试空间内的新凭证，保留改密前已有的数据。
+          await db.query(
+            'ALTER TABLE refresh_tokens ADD CONSTRAINT test_change_password CHECK (false) NOT VALID',
+          )
+          try {
+            await expect(change()).rejects.toThrow('改密发生数据库异常，状态码 23514')
+          } finally {
+            await db.query('ALTER TABLE refresh_tokens DROP CONSTRAINT test_change_password')
+          }
+        }
+        const employee = await readEmployee()
+        expect(employee.passwordHash === previous.passwordHash).toBe(true)
+        expect(employee.hasChangedInitialPassword).toBe(false)
+        expect(await countRecords()).toEqual(counts)
+        const sessions = await db.manager.findBy(AuthSessionEntity, { employeeId })
+        expect(sessions).toHaveLength(2)
+        expect(sessions.every((session) => session.revokedAt === null)).toBe(true)
+        expect(await refreshStatus(phone.refreshToken)).toBe(200)
+      },
+    )
   })
 })
