@@ -1,30 +1,22 @@
-import { createStore } from 'zustand/vanilla'
+import { ApiError, authApi } from '@/api/index.ts'
+import { getSession, sessionStore, type Session } from '@/auth/store.ts'
 
-interface Session {
-  id: number
-  accessToken: string
-  signal: AbortSignal
-  end: (reason: 'logout' | 'expired') => void
-}
+export { getSession, sessionStore }
 
-// 页面和 HTTP 客户端只共享内存状态。刷新后需重新登录。
-export const sessionStore = createStore<{ active: Session | null; expired: boolean }>(() => ({
-  active: null,
-  expired: false,
-}))
-
-export function getSession() {
-  return sessionStore.getState().active
-}
-
-// 只用 exp 安排闲置页面的过期提醒。身份和有效期仍由服务端校验。
-function expiresAt(token: string) {
+// 仅用来判断何时续期和避免跨账号重放。凭证真伪和访问权限由服务端判断。
+function readClaims(token: string) {
   try {
     const payload = token.split('.')[1]
-    const { exp } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
-    if (typeof exp === 'number' && Number.isSafeInteger(exp * 1000)) return exp * 1000
+    const { exp, sub, sessionId } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
+    return {
+      expiresAt:
+        typeof exp === 'number' && Number.isSafeInteger(exp * 1000) ? exp * 1000 : undefined,
+      employee: typeof sub === 'string' ? sub : undefined,
+      session: typeof sessionId === 'string' ? sessionId : undefined,
+    }
   } catch {
-    // 读不到时间时，仍由受保护请求的 401 结束登录。
+    // 无法读取时间时，仍可根据守卫的 401 续期。
+    return undefined
   }
 }
 
@@ -33,27 +25,118 @@ let nextId = 0
 export function startSession(accessToken: string) {
   getSession()?.end('logout')
   const controller = new AbortController()
-  const deadline = expiresAt(accessToken)
-  let timer: ReturnType<typeof setTimeout> | undefined
+  const original = readClaims(accessToken)
+  let deadline = original?.expiresAt
+  let pending: Promise<void> | undefined
+  let refreshFailure: ApiError | undefined
+
+  async function rotate() {
+    try {
+      const next = await authApi.refresh()
+      if (getSession() !== session) return
+      const claims = readClaims(next)
+      // 另一标签页可能已更换 Cookie，不能把旧表单提交到另一人或另一次登录。
+      if (original?.session !== claims?.session || original?.employee !== claims?.employee) {
+        session.end('expired')
+        return
+      }
+      accessToken = next
+      deadline = claims?.expiresAt
+    } catch (error) {
+      if (getSession() !== session) return
+      if (error instanceof ApiError && error.status === 401) {
+        session.end('expired')
+        throw error
+      }
+      // 保留表单。下次操作先重试续期，避免外层查询把本次失败当成普通网络错误自动重发。
+      refreshFailure = new ApiError('登录续期失败，请稍后重试', { kind: 'refresh' })
+      throw refreshFailure
+    }
+  }
+
+  // 同一次登录只替换凭证。保持对象、取消信号和布局的 key 不变，避免卸载正在填写的表单。
   const session: Session = {
     id: ++nextId,
-    accessToken,
     signal: controller.signal,
+    get accessToken() {
+      return accessToken
+    },
+    get pending() {
+      return pending
+    },
+    needsRefresh: () =>
+      !!pending || !!refreshFailure || (deadline !== undefined && deadline <= Date.now()),
+    renew(rejectedToken) {
+      if (getSession() !== session) return Promise.resolve()
+      if (pending) return pending
+      // 同一批请求的 401 可能迟到。成功时复用新凭证，失败时等下一次新操作再试。
+      if (rejectedToken !== undefined) {
+        if (refreshFailure) return Promise.reject(refreshFailure)
+        if (rejectedToken !== accessToken) return Promise.resolve()
+      }
+      refreshFailure = undefined
+      pending = rotate().finally(() => {
+        pending = undefined
+      })
+      return pending
+    },
     end(reason) {
-      // 同一员工快速重登时，凭证字符串可能相同。旧请求只能结束它自己所属的那次登录。
       if (getSession() !== session) return
-      clearTimeout(timer)
       sessionStore.setState({ active: null, expired: reason === 'expired' })
       controller.abort()
     },
   }
-  sessionStore.setState({ active: session, expired: false })
+  sessionStore.setState({ active: session, expired: false, phase: 'ready' })
+}
 
-  function checkExpiry() {
-    if (deadline === undefined) return
-    const remaining = deadline - Date.now()
-    if (remaining <= 0) session.end('expired')
-    else timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647))
+// 只记本标签页尚未确认退出的状态，避免断网后按 F5 又自动登录。两份凭证都不写入 Web Storage。
+const logoutKey = 'xinghe.logoutPending'
+
+function markLogout(pending: boolean) {
+  try {
+    if (pending) sessionStorage.setItem(logoutKey, '1')
+    else sessionStorage.removeItem(logoutKey)
+  } catch {
+    // 浏览器禁用存储时，当前页仍用 phase 阻止新登录。
   }
-  checkExpiry()
+}
+
+export async function restoreSession() {
+  const { phase } = sessionStore.getState()
+  if (phase !== 'initial' && phase !== 'restoreFailed') return
+  try {
+    if (sessionStorage.getItem(logoutKey)) {
+      sessionStore.setState({ phase: 'logoutFailed' })
+      return
+    }
+  } catch {
+    // 无法访问本地存储时仍可尝试用 Cookie 恢复。
+  }
+
+  sessionStore.setState({ phase: 'restoring' })
+  try {
+    const token = await authApi.refresh()
+    if (sessionStore.getState().phase === 'restoring') startSession(token)
+  } catch (error) {
+    if (sessionStore.getState().phase !== 'restoring') return
+    const anonymous = error instanceof ApiError && error.status === 401
+    sessionStore.setState({ phase: anonymous ? 'ready' : 'restoreFailed', expired: false })
+  }
+}
+
+export async function logout() {
+  const { active, phase } = sessionStore.getState()
+  if (!active && phase !== 'logoutFailed') return
+  markLogout(true)
+  sessionStore.setState({ phase: 'loggingOut' })
+  active?.end('logout')
+  // 先结束本地登录，但要等浏览器处理完旧刷新响应的 Set-Cookie，才能发送退出。
+  await active?.pending?.catch(() => {})
+  try {
+    await authApi.logout()
+    markLogout(false)
+    sessionStore.setState({ phase: 'ready' })
+  } catch {
+    sessionStore.setState({ phase: 'logoutFailed' })
+  }
 }

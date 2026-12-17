@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { ServerResponse } from 'node:http'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHttpClient } from '@/api/http/client.ts'
-import { ApiError, isRequestCanceled } from '@/api/index.ts'
+import { ApiError, authApi, isRequestCanceled } from '@/api/index.ts'
 import { getSession, sessionStore, startSession } from '@/auth/session.ts'
 
 interface EchoResponse {
@@ -29,11 +29,29 @@ describe('公共 HTTP 请求契约', () => {
   let client: ReturnType<typeof createHttpClient>
   let onSlowRequest: (() => void) | undefined
   let writeFailureCount = 0
+  let received: string[]
+  let releaseLate: (() => void) | undefined
 
   // 只启动本机虚构 HTTP 服务，不连接业务 API、数据库或外网。
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     const path = url.pathname.replace(/^\/api\/v1/, '')
+    if (path.startsWith('/protected/')) {
+      const fresh = request.headers.authorization === 'Bearer test-second'
+      received.push(path + (fresh ? '/new' : '/old'))
+      if (fresh && path !== '/protected/always') return success(response, 'ok')
+      const reject = () => {
+        response.setHeader('X-Request-Id', 'guard-id')
+        json(response, 401, {
+          code: 401,
+          message: path === '/protected/other' ? '缺少申请人身份' : '请重新登录',
+          requestId: path === '/protected/mismatch' ? 'other-id' : 'guard-id',
+        })
+      }
+      if (path === '/protected/late') releaseLate = reject
+      else reject()
+      return
+    }
 
     if (path === '/health') return success(response, { status: 'ok' })
     if (path === '/unauthorized') return json(response, 401, { message: '请先登录' })
@@ -152,10 +170,13 @@ describe('公共 HTTP 请求契约', () => {
   beforeEach(() => {
     client = createHttpClient({ baseURL, timeout: 2000, getSession })
     writeFailureCount = 0
+    received = []
   })
 
   afterEach(() => {
     onSlowRequest = undefined
+    releaseLate = undefined
+    vi.restoreAllMocks()
     getSession()?.end('logout')
   })
 
@@ -184,17 +205,133 @@ describe('公共 HTTP 请求契约', () => {
     await expect(client.get('/identity')).resolves.toBe('anonymous')
   })
 
-  it('受保护请求返回 401 后清除当前凭证，取消同一次登录中正在保存的草稿', async () => {
+  it('只有续期也返回 401 才清除当前凭证，取消同一次登录中正在保存的草稿', async () => {
+    const refresh = vi
+      .spyOn(authApi, 'refresh')
+      .mockRejectedValue(new ApiError('请重新登录', { kind: 'http', status: 401 }))
     startSession('test-first')
     const received = new Promise<void>((resolve) => {
       onSlowRequest = resolve
     })
     const saving = expect(client.post('/slow', {})).rejects.toMatchObject({ kind: 'canceled' })
     await received
-    await expect(client.get('/unauthorized')).rejects.toMatchObject({ kind: 'http', status: 401 })
+    await expect(client.get('/unauthorized')).rejects.toMatchObject({ kind: 'canceled' })
+    expect(refresh.mock.calls.length).toBe(1)
     await saving
     expect(sessionStore.getState().expired).toBe(true)
     await expect(client.get('/identity')).resolves.toBe('anonymous')
+  })
+
+  it('并发查询和保存共用一次续期，新查询等待，旧 401 迟到也只重放一次', async () => {
+    let finish!: (token: string) => void
+    const refresh = vi.spyOn(authApi, 'refresh').mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    startSession('test-first')
+    const late = client.get('/protected/late')
+    const list = client.get('/protected/list')
+    const save = client.post('/protected/save', { reason: '交通' }, { retryOnGuardRejection: true })
+    await vi.waitFor(() => {
+      expect(received.length).toBe(3)
+      expect(refresh.mock.calls.length).toBe(1)
+    })
+    const controller = new AbortController()
+    const cancel = client.get('/protected/canceled', { signal: controller.signal })
+    const queued = client.get('/protected/new-query')
+    controller.abort()
+    await expect(cancel).rejects.toMatchObject({ kind: 'canceled' })
+    finish('test-second')
+    await expect(Promise.all([list, save, queued])).resolves.toEqual(['ok', 'ok', 'ok'])
+    releaseLate!()
+    await expect(late).resolves.toBe('ok')
+    expect(refresh.mock.calls.length).toBe(1)
+    expect(received.sort()).toEqual(
+      [
+        '/protected/list/old',
+        '/protected/save/old',
+        '/protected/late/old',
+        '/protected/list/new',
+        '/protected/save/new',
+        '/protected/late/new',
+        '/protected/new-query/new',
+      ].sort(),
+    )
+  })
+
+  it('本地已到期直接用新凭证发送，重发后仍为 401 也不会循环', async () => {
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue('test-second')
+    const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url')
+    startSession(`header.${payload}.signature`)
+    await expect(client.get('/protected/list')).resolves.toBe('ok')
+    expect(received).toEqual(['/protected/list/new'])
+    startSession('test-first')
+    await expect(client.get('/protected/always')).rejects.toMatchObject({ status: 401 })
+    expect(refresh.mock.calls.length).toBe(2)
+    expect(received.slice(1)).toEqual(['/protected/always/old', '/protected/always/new'])
+  })
+
+  it('续期失败后迟到的 401 共用失败结果，下一次操作可以重试', async () => {
+    const refresh = vi
+      .spyOn(authApi, 'refresh')
+      .mockRejectedValueOnce(new ApiError('服务故障', { kind: 'http', status: 503 }))
+      .mockResolvedValueOnce('test-second')
+    startSession('test-first')
+    const late = client.get('/protected/late')
+    await vi.waitFor(() => expect(releaseLate).toBeDefined())
+    await expect(client.get('/protected/list')).rejects.toMatchObject({ kind: 'refresh' })
+    releaseLate!()
+    await expect(late).rejects.toMatchObject({ kind: 'refresh' })
+    expect(refresh.mock.calls.length).toBe(1)
+    await expect(client.get('/protected/list')).resolves.toBe('ok')
+    expect(refresh.mock.calls.length).toBe(2)
+    expect(received).toEqual(['/protected/late/old', '/protected/list/old', '/protected/list/new'])
+  })
+
+  it('没有明确的守卫拒绝证据或业务未授权重发的 POST 不重试', async () => {
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue('test-second')
+    startSession('test-first')
+    for (const path of ['/unauthorized', '/protected/other', '/protected/mismatch'] as const) {
+      await expect(client.post(path, {}, { retryOnGuardRejection: true })).rejects.toMatchObject({
+        status: 401,
+      })
+    }
+    await expect(client.post('/protected/save', {})).rejects.toMatchObject({ status: 401 })
+    expect(received.length).toBe(3)
+    expect(refresh.mock.calls.length).toBe(0)
+  })
+
+  it('旧登录正在等待续期时换人，原草稿不会以新身份提交', async () => {
+    let finish!: (token: string) => void
+    const refresh = vi.spyOn(authApi, 'refresh').mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    startSession('test-first')
+    const old = client.post('/protected/save', {}, { retryOnGuardRejection: true })
+    const canceled = expect(old).rejects.toMatchObject({ kind: 'canceled' })
+    await vi.waitFor(() => expect(refresh.mock.calls.length).toBe(1))
+    startSession('test-second')
+    finish('test-first')
+    await canceled
+    await expect(client.get('/identity')).resolves.toBe('second')
+    expect(received).toEqual(['/protected/save/old'])
+  })
+
+  it('写入结果未知时不重发，断网、超时和 5xx 均保留登录', async () => {
+    startSession('test-first')
+    const refresh = vi.spyOn(authApi, 'refresh')
+    const options = { retryOnGuardRejection: true }
+    await expect(client.post('/unavailable', {}, options)).rejects.toMatchObject({ status: 503 })
+    await expect(client.post('/disconnect', {}, options)).rejects.toMatchObject({ kind: 'network' })
+    await expect(client.post('/slow', {}, { ...options, timeout: 25 })).rejects.toMatchObject({
+      kind: 'timeout',
+    })
+    expect(writeFailureCount).toBe(1)
+    expect(refresh.mock.calls.length).toBe(0)
+    await expect(client.get('/identity')).resolves.toBe('first')
   })
 
   it('登录接口的 401 和其他接口的 403、503 或断网都不会结束当前登录', async () => {
