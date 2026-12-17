@@ -1,0 +1,21 @@
+apps/api/test/expense-report-ownership.integration-spec.ts
+  s_63fbd788b54724::t_51986d67dbbc24 21,224-228,235-236,239,246-250,255-257
+  s_63fbd788b54724::t_7d6581397f36e6 229-234,240-245,251-254
+  s_63fbd788b54724::t_97682119b964fb 237-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "837fe68dc9c9337b531c2464bf23daefd7084c4f",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
