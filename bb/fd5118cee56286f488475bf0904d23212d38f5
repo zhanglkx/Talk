@@ -1,0 +1,42 @@
+apps/api/test/auth.e2e-spec.ts
+  s_63fbd788b54724::t_e727d3b6b89957 108
+  s_63fbd788b54724::t_63e0465a6671af 27-36,46-52,90-107,109,113-115,169-172,343-346
+  s_63fbd788b54724::t_95c7c00b77cbbf 110-112
+  s_63fbd788b54724::t_d147ac20799f9a 43-45,53,55-58,116,126,137,159,168,173-174,445-447
+  s_63fbd788b54724::t_530e0fa9ad9a80 184,370
+apps/api/test/expense-report-ownership.integration-spec.ts
+  s_63fbd788b54724::t_530e0fa9ad9a80 62,65,75,189-199,213-214,218
+  s_63fbd788b54724::t_8975af5bfc4a4b 63-64,66-68,110-115,219-220
+apps/api/src/modules/auth/auth.controller.ts
+  h_67f487dacd1d7d 68,72,87,90
+apps/api/test/auth.integration-spec.ts
+  s_63fbd788b54724::t_d147ac20799f9a 45,63,68-69
+  s_63fbd788b54724::t_63e0465a6671af 64-67
+apps/api/test/auth-service.integration-spec.ts
+  s_63fbd788b54724::t_5e1c5d81d39c07 132-172
+apps/api/src/modules/auth/auth.openapi.ts
+  s_63fbd788b54724::t_e727d3b6b89957 27,29-40
+apps/api/src/modules/auth/auth.service.ts
+  h_67f487dacd1d7d 55-56,79,114,142,187,221-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "bbfd5118cee56286f488475bf0904d23212d38f5",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
