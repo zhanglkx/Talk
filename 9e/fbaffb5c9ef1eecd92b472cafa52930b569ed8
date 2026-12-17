@@ -1,0 +1,39 @@
+apps/api/test/unit/change-password.dto.spec.ts
+  s_63fbd788b54724::t_e22e3423c3e75a 16-32,65-66
+  s_63fbd788b54724::t_597725823abae4 40-46
+  s_63fbd788b54724::t_98c280bca464d2 1-15,33-39,47-64,67-73,79-81
+  s_63fbd788b54724::t_fa8368b21ec871 74-78
+apps/api/src/modules/auth/dto/change-password.dto.ts
+  s_5c2875be197561::t_39dcb7c0a78c7a 1-4,19-20
+  s_63fbd788b54724::t_40f6aa91374c85 5-6,8-15
+  h_67f487dacd1d7d 7,16-18,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "9efbaffb5c9ef1eecd92b472cafa52930b569ed8",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
