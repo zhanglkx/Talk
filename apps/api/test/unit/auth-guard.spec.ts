@@ -48,12 +48,14 @@ describe('登录守卫', () => {
     authorization?: string,
     distinct?: string[],
     handler = ProtectedController.prototype.list,
+    body: { employeeId?: string; sessionId?: string } = { employeeId: randomUUIDv7() },
   ) {
     const request = {
       headers: { authorization },
       headersDistinct: { authorization: distinct },
-      body: { employeeId: randomUUIDv7() },
+      body,
       employeeId: undefined as string | undefined,
+      sessionId: undefined as string | undefined,
     }
     const context = new ExecutionContextHost([request], ProtectedController, handler)
     return { request, context }
@@ -62,26 +64,40 @@ describe('登录守卫', () => {
   it('会话有效但未完成首次改密时，普通业务请求返回 403 和业务码 40301', async () => {
     const claims = accessClaims(randomUUIDv7())
     db.registerSession(claims, { hasChangedInitialPassword: false })
-    const { context } = createRequest(`Bearer ${signer.sign(claims)}`)
+    const { context, request } = createRequest(`Bearer ${signer.sign(claims)}`)
     await expect(guard.canActivate(context)).rejects.toMatchObject({
       status: 403,
       response: { code: 40301 },
     })
+    expect(request.sessionId).toBeUndefined()
   })
 
   describe('仅跳过首次改密校验的方法', () => {
     const handler = ProtectedController.prototype.changePassword
 
-    it('待改密员工可以进入，仍把验签后的员工主键写入请求', async () => {
-      const claims = accessClaims(randomUUIDv7())
-      db.registerSession(claims, { hasChangedInitialPassword: false })
-      const { context, request } = createRequest(
-        `Bearer ${signer.sign(claims)}`,
-        undefined,
-        handler,
-      )
-      expect(await guard.canActivate(context)).toBe(true)
-      expect(request.employeeId).toBe(claims.sub)
+    it('待改密员工在两台设备同时请求时，各自保留凭证中的会话，忽略请求体里的另一会话', async () => {
+      const desktop = accessClaims(randomUUIDv7())
+      const phone = accessClaims(desktop.sub)
+      db.registerSession(desktop, { hasChangedInitialPassword: false })
+      db.registerSession(phone, { hasChangedInitialPassword: false })
+      const first = createRequest(`Bearer ${signer.sign(desktop)}`, undefined, handler, {
+        sessionId: phone.sessionId,
+      })
+      const second = createRequest(`Bearer ${signer.sign(phone)}`, undefined, handler, {
+        sessionId: desktop.sessionId,
+      })
+
+      const results = await Promise.all([
+        guard.canActivate(first.context),
+        guard.canActivate(second.context),
+      ])
+      expect(results).toEqual([true, true])
+      expect(first.request.employeeId).toBe(desktop.sub)
+      expect(second.request.employeeId).toBe(phone.sub)
+      expect([first.request.sessionId, second.request.sessionId]).toEqual([
+        desktop.sessionId,
+        phone.sessionId,
+      ])
     })
 
     it('同一员工的电脑会话有效，已退出的手机不能在请求体里借用电脑会话改密', async () => {
@@ -91,12 +107,15 @@ describe('登录守卫', () => {
       db.registerSession(phone, { hasChangedInitialPassword: false, revokedAt: new Date() })
 
       const active = createRequest(`Bearer ${signer.sign(desktop)}`, undefined, handler)
-      const revoked = createRequest(`Bearer ${signer.sign(phone)}`, undefined, handler)
-      Object.assign(revoked.request.body, { employeeId: desktop.sub, sessionId: desktop.sessionId })
+      const revoked = createRequest(`Bearer ${signer.sign(phone)}`, undefined, handler, {
+        employeeId: desktop.sub,
+        sessionId: desktop.sessionId,
+      })
 
       expect(await guard.canActivate(active.context)).toBe(true)
       await expect(guard.canActivate(revoked.context)).rejects.toBeInstanceOf(UnauthorizedException)
       expect(revoked.request.employeeId).toBeUndefined()
+      expect(revoked.request.sessionId).toBeUndefined()
     })
 
     it.each([
@@ -138,7 +157,7 @@ describe('登录守卫', () => {
     }
   })
 
-  it('两名员工同时访问时，只把各自凭证的员工主键写入当前请求', async () => {
+  it('两名员工同时访问时，把各自凭证的员工主键和会话写入当前请求', async () => {
     const secondId = randomUUIDv7()
     const first = createRequest(`Bearer ${token}`)
     const secondAccess = {
@@ -158,6 +177,8 @@ describe('登录守卫', () => {
     expect(results).toEqual([true, true])
     expect(first.request.employeeId).toBe(sub)
     expect(second.request.employeeId).toBe(secondId)
+    expect(first.request.sessionId).toBe(access.sessionId)
+    expect(second.request.sessionId).toBe(secondAccess.sessionId)
   })
 
   it('重复的 Authorization 即使首条有效也返回 401', async () => {

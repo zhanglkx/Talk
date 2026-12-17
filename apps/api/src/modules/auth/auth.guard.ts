@@ -77,7 +77,7 @@ export class AuthGuard implements CanActivate {
 
     const sessionData = await this.dataSource.getRepository(AuthSessionEntity).findOne({
       where: { id: sessionId },
-      select: { expiresAt: true, revokedAt: true, employeeId: true },
+      select: { expiresAt: true, revokedAt: true, employeeId: true, id: true },
     })
 
     if (
@@ -99,6 +99,7 @@ export class AuthGuard implements CanActivate {
     }
 
     request.employeeId = claims.data.sub
+    request.sessionId = sessionData.id
     return true
   }
 }
