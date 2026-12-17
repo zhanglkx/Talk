@@ -1,0 +1,20 @@
+apps/api/src/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.ts
+  s_63fbd788b54724::t_e4c4946f091f92 1,4-14
+  s_63fbd788b54724::t_2cc60f7ad73943 2-3,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "2d2457d9522e455b8150ad3aa740e3b9741805bf",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
