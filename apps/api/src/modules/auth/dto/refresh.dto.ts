@@ -4,6 +4,7 @@ import { z } from 'zod'
 export const refreshClaimsSchema = z.object({
   sub: z.uuid(),
   sessionId: z.uuid(),
+  // JWT ID，是每个 Token 的唯一编号，属于 JWT 标准字段。
   jti: z.uuid(),
   type: z.literal('refresh'),
   exp: z.int().positive(),
