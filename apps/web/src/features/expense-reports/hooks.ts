@@ -11,6 +11,7 @@ import {
   type ExpenseReportListQuery,
   type UpdateExpenseReportInput,
 } from '@/api/index.ts'
+import { refetchAfterWrite } from '@/query-client.ts'
 
 const reportKeys = {
   lists: ['expense-reports', 'list'] as const,
@@ -45,11 +46,13 @@ export function useSaveExpenseReport(id?: string) {
   return useMutation({
     mutationFn: (input: UpdateExpenseReportInput) =>
       id ? expenseReportsApi.update(id, input) : expenseReportsApi.create(input),
-    onSettled: (saved) => {
+    onSettled: (saved, error) => {
       // 即使响应丢失，服务端也可能已保存。重新读取受影响的列表和详情。
-      void client.invalidateQueries({ queryKey: reportKeys.lists })
+      const refetchType = refetchAfterWrite(error)
+      void client.invalidateQueries({ queryKey: reportKeys.lists, refetchType })
       const detailId = saved?.id ?? id
-      if (detailId) void client.invalidateQueries({ queryKey: reportKeys.detail(detailId) })
+      if (detailId)
+        void client.invalidateQueries({ queryKey: reportKeys.detail(detailId), refetchType })
     },
   })
 }

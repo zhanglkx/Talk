@@ -14,7 +14,7 @@ export default function ExpenseTypeRowActions({ record, onEdit }: ExpenseTypeRow
   function changeEnabled(enabled: boolean) {
     setEnabled.mutate(
       { id: record.id, enabled },
-      { onError: () => void message.error(`${enabled ? '启用' : '停用'}失败，请稍后重试`) },
+      { onError: (error) => void message.error(error.message) },
     )
   }
 

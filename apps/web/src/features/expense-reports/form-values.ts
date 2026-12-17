@@ -1,7 +1,23 @@
-import type { ExpenseReportDetail, FieldError, UpdateExpenseReportInput } from '@/api/index.ts'
+import {
+  ApiError,
+  type ExpenseReportDetail,
+  type FieldError,
+  type UpdateExpenseReportInput,
+} from '@/api/index.ts'
 import { formatYuan } from '@/features/expense-reports/display.ts'
 
 type ItemType = ExpenseReportDetail['items'][number]['expenseType']
+
+export function draftSaveFailure(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.kind === 'refresh') return error.message
+    if (error.kind === 'http' && error.status && error.status < 500 && error.status !== 401) {
+      return error.message
+    }
+  }
+  // 超时或响应丢失时服务端可能已经写入，不引导用户直接再提交一次。
+  return '暂时无法确认保存结果。已保留填写内容，请先核对报销单列表，避免重复保存。'
+}
 
 interface DraftItemValues {
   id?: string

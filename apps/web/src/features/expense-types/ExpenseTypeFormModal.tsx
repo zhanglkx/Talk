@@ -48,7 +48,7 @@ export default function ExpenseTypeFormModal({ open, record, onClose }: ExpenseT
             form.setFields([{ name: 'name', errors: ['名称已存在'] }])
             return
           }
-          void message.error('保存失败，请稍后重试')
+          void message.error(error.message)
         },
       },
     )

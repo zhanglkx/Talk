@@ -12,6 +12,14 @@ function shouldRetryQuery(failureCount: number, error: Error) {
   return error.kind === 'network' || (error.kind === 'http' && (error.status ?? 0) >= 500)
 }
 
+// 续期失败时写入还没发生。只标记缓存过期，避免回读又立刻发起续期。
+export function refetchAfterWrite(error: Error | null) {
+  if (error instanceof ApiError && (error.kind === 'refresh' || error.kind === 'canceled')) {
+    return 'none' as const
+  }
+  return 'active' as const
+}
+
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {

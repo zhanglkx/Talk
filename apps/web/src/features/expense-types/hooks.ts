@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { expenseTypesApi } from '@/api/index.ts'
 import type { CreateExpenseTypeInput } from '@/api/index.ts'
+import { refetchAfterWrite } from '@/query-client.ts'
 
 // 查询键只在这里定义：列表查询和写操作之后让缓存失效，必须用同一个键
 const expenseTypesKey = ['expense-types'] as const
@@ -27,8 +28,11 @@ export function useSaveExpenseType() {
     // 不在前端手动改列表，而是让缓存失效、重新向后端要一份：去空格、默认启用、排序都以后端为准。
     // 成功和失败之后都刷新：超时或响应在路上丢了时，服务端可能已经写进库。
     // 不返回 Promise：保存结果一出来就关弹窗或提示错误，不用等列表取回（取回失败还会重试几秒）
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: expenseTypesKey })
+    onSettled: (_, error) => {
+      void queryClient.invalidateQueries({
+        queryKey: expenseTypesKey,
+        refetchType: refetchAfterWrite(error),
+      })
     },
   })
 }
@@ -48,8 +52,11 @@ export function useSetExpenseTypeEnabled() {
     // 成功时返回 Promise：等列表取回才结束加载，按钮从「停用」换成「启用」时不会先闪回旧状态
     onSuccess: () => queryClient.invalidateQueries({ queryKey: expenseTypesKey }),
     // 失败也刷新（服务端可能已经改了），但不等列表取回，错误提示马上出现
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: expenseTypesKey })
+    onError: (error) => {
+      void queryClient.invalidateQueries({
+        queryKey: expenseTypesKey,
+        refetchType: refetchAfterWrite(error),
+      })
     },
   })
 }

@@ -3,9 +3,10 @@ import { Alert, App, Button, Card, Col, DatePicker, Flex, Form, Input, Row, Sele
 import dayjs, { type Dayjs } from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { useLocation, useNavigate } from 'react-router'
-import { ApiError, type ExpenseReportDetail } from '@/api/index.ts'
+import { ApiError, isRequestCanceled, type ExpenseReportDetail } from '@/api/index.ts'
 import { useExpenseTypes } from '@/features/expense-types/hooks.ts'
 import {
+  draftSaveFailure,
   expenseDateRange,
   initialDraftValues,
   prepareDraft,
@@ -58,8 +59,8 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
         void navigate(`/expense-reports/${saved.id}${search}`, { replace: true })
       },
       onError: (error) => {
-        if (window.location.href !== formUrl) return
-        setFailure(error.message)
+        if (window.location.href !== formUrl || isRequestCanceled(error)) return
+        setFailure(draftSaveFailure(error))
         if (error instanceof ApiError && error.fieldErrors?.length) {
           showIssues(serverFormIssues(error.fieldErrors))
           if (error.fieldErrors.some(({ path }) => path.at(-1) === 'expenseTypeId')) {
@@ -193,7 +194,7 @@ export default function ExpenseReportForm({ report: original }: { report?: Expen
             </Flex>
           )}
         </Form.List>
-        {failure && <Alert type="error" showIcon title="保存失败" description={failure} />}
+        {failure && <Alert type="error" showIcon title="保存草稿" description={failure} />}
         <Flex gap="small" justify="end">
           <Button onClick={() => void navigate(cancelPath + search)}>取消</Button>
           <Button
