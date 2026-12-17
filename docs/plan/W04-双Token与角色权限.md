@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进入 [S4.2 识别与限制](#s42-识别与限制)，先处理员工字段、迁移和演示数据，再接入登录、续期和守卫。
+[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[员工实体和演示数据](#s42-员工实体评审)已通过代码评审，下一步新增迁移并验证已有员工。
 
 ## 目标与验收
 
@@ -558,3 +558,20 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 **已核对。** 在 `apps` 和 `docs` 搜索两个业务码，记录设计前未发现占用。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache test/unit/seed-data.spec.ts test/unit/auth-guard.spec.ts test/unit/auth-module.spec.ts test/unit/password-hash.spec.ts`，现有单测 33/33 通过。另用内存模拟仓库调用现有 `seedEmployees`，50 人匹配时零插入，缺一人只补一人，两种身份部分匹配均拒绝写入，已有记录的模拟密码哈希和改密状态不变。
 
 **待实现和验证。** 新字段会影响从员工实体推导的演示数据类型。登录和续期返回对象后，还要同步更新 OpenAPI、Web 生成类型和当前只接收字符串的[登录调用](../../apps/web/src/api/auth/index.ts#L5)。S4.3 验证 7、8、32、33 位和分别缺少一类字符的边界。上述单测和内存推演未覆盖新迁移、真实并发、改密接口和浏览器体验。
+
+### S4.2 员工实体评审
+
+2026-12-17 **员工实体和演示数据的工作区改动评审通过，S4.2 继续。** [员工实体](../../apps/api/src/modules/organization/employee.entity.ts#L25)将 `hasChangedInitialPassword` 映射到 `has_changed_initial_password`，非空布尔列，默认 `false`。[演示员工](../../apps/api/src/database/seed-data.ts#L28)中手写的 2 人和批量生成的 48 人都从待改密开始。[初始化脚本](../../apps/api/src/database/seed-employees.ts#L15)跳过身份匹配的已有员工。
+
+| 检查 | 结果 |
+| --- | --- |
+| `pnpm --filter @xinghe/api typecheck`、`pnpm --filter @xinghe/api lint`、5 个涉及的 TypeScript 文件执行 Prettier 检查 | 通过 |
+| 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache` | 141/141 通过，含新增的[实体列映射](../../apps/api/test/unit/employee-entity.spec.ts)及[演示员工初始状态](../../apps/api/test/unit/seed-data.spec.ts#L31)检查 |
+| 离线加载 TypeORM 实体，模拟重跑 seed | 非空、默认值、列名和类型符合设计。50 人中模拟 1 人已改密，重跑零插入，密码哈希和状态不变。缺 1 人时仅补该人，状态为待改密 |
+| PostgreSQL 集成 | 未验证。新迁移尚未创建，当前进程也未提供 `TEST_DATABASE_URL`。已补[默认值与非空](../../apps/api/test/organization.integration-spec.ts#L249)、[重跑和补齐员工](../../apps/api/test/organization.integration-spec.ts#L151)的断言 |
+
+**迁移时注意。** TypeORM 生成的员工查询和插入已引用新列，旧表缺列时会失败。新迁移就绪后，核对在独立 schema 中手动建旧员工表的[组织](../../apps/api/test/organization.integration-spec.ts#L113)、[初始化](../../apps/api/test/seed.integration-spec.ts#L32)、[会话](../../apps/api/test/auth-session.integration-spec.ts#L70)、[登录服务](../../apps/api/test/auth-service.integration-spec.ts#L46)和[草稿归属](../../apps/api/test/expense-report-ownership.integration-spec.ts#L99)测试。需要读写当前实体的用例要加载新列，历史迁移本身保持不变。
+
+2026-12-17 **提交前复测，S4.2 尚未通过。** `pnpm test` 通过 API 单测 141/141、Web 测试 78/78，`pnpm --filter @xinghe/api run test:e2e` 通过 115/115。API 类型、Lint 和改动源码格式检查通过。
+
+在 `apps/api` 指定测试环境和本机 `expense_test`，运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts --no-cache --no-fsModuleCache`。117 项中 50 项通过、36 项失败、31 项跳过。上述五套测试使用的员工表缺少 `has_changed_initial_password` 列，登录服务和草稿归属测试在准备数据时中断。尚未新增或执行迁移，已有员工的状态和密码保留情况待迁移后验证。
