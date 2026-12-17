@@ -1,0 +1,29 @@
+apps/api/src/common/request-context.ts
+  h_67f487dacd1d7d 5
+apps/api/src/modules/auth/auth.guard.ts
+  h_67f487dacd1d7d 80,102
+apps/api/test/unit/auth-guard.spec.ts
+  s_63fbd788b54724::t_4e99409d3781a9 58,67,72,78-82,89-100,118,160,180-181
+  s_63fbd788b54724::t_ab0449733e7d01 51,56,83-88,110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "e9298cf1852c9c0720d885ddbc51e1111f43d138",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
