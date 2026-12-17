@@ -1,0 +1,25 @@
+apps/api/src/modules/auth/auth.service.ts
+  s_63fbd788b54724::t_aa3cc3a4ae02d0 2-5,7,73,77-93,185,266,274-275,277-278,283,285-288,291,295,299-303,306-308,311-313
+  h_67f487dacd1d7d 12,265,267-273,276,279-282,284,289-290,292-294,296-298,304-305,309-310,314-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "2fd62a5f41ee72b92e95a33ec9b4e6bc572031dc",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
