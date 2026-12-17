@@ -1,0 +1,28 @@
+apps/api/test/auth-service.integration-spec.ts
+  s_63fbd788b54724::t_7affb763a15c6c 630-631,638-642
+  s_63fbd788b54724::t_dd22b231f6084b 633,656,658
+  s_63fbd788b54724::t_8bb0cfd88bae56 619-622,628-629,650-653,660
+  s_63fbd788b54724::t_e880b154ad28f8 569-571
+  s_63fbd788b54724::t_c86d96b1c67f3c 6,517,524-527,590-618,623-626,632,647-649,655,659,661-664
+  s_63fbd788b54724::t_5c5ea9c46d53d1 7,19,60,474-477,479-483,485-491,493-503,511-516,528-531,549-553,566-568,572-574,579,588-589,634,654,657
+  s_63fbd788b54724::t_b8314ede8cafc7 575-578,580-587
+  s_63fbd788b54724::t_760f6b4fc5cd01 636-637,643-646
+  s_63fbd788b54724::t_ebfb0d3aadfdbe 478,484,492,504-510,518-523,532-548,554-565
+  s_63fbd788b54724::t_0b1d9d4b5af260 627,635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "3889edb9ddf6ff5a5b7c0ead4f813ee13c6893e7",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
