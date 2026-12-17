@@ -1,0 +1,25 @@
+apps/web/src/layouts/AppLayout.tsx
+  s_5c2875be197561::t_d74118bc3da654 5,46
+apps/web/src/App.tsx
+  s_5c2875be197561::t_d74118bc3da654 2,6,16-36,38-63,65-66,68-77
+apps/web/src/layouts/ApiStatus.tsx
+  s_5c2875be197561::t_d74118bc3da654 2,5,12,17,27,29-30,36,43-54
+apps/web/src/main.tsx
+  s_5c2875be197561::t_d74118bc3da654 6,8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "b77200dbddeab0e2efbf67f0b0f5d0a0b83ee8d8",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
