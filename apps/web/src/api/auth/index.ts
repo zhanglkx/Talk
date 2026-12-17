@@ -1,6 +1,13 @@
 import { httpClient, type RequestOptions } from '@/api/http/client.ts'
 import { ApiError } from '@/api/http/errors.ts'
-import type { AccessToken, LoginInput } from '@/api/auth/types.ts'
+import type { AccessToken, LoginInput, LogoutResult, RefreshedToken } from '@/api/auth/types.ts'
+
+function readAccessToken(token: unknown): AccessToken {
+  if (typeof token !== 'string' || !token || /\s/.test(token)) {
+    throw new ApiError('登录响应格式有误，请稍后重试', { kind: 'invalid-response' })
+  }
+  return token
+}
 
 export const authApi = {
   async login(input: LoginInput, options?: Pick<RequestOptions, 'signal'>): Promise<AccessToken> {
@@ -10,10 +17,20 @@ export const authApi = {
       { uid: input.uid.trim(), password: input.password },
       { anonymous: true, signal: options?.signal },
     )
-    // 刷新凭证由浏览器管理，登录响应只接收访问凭证字符串。
-    if (typeof token !== 'string' || !token || /\s/.test(token)) {
-      throw new ApiError('登录响应格式有误，请稍后重试', { kind: 'invalid-response' })
+    return readAccessToken(token)
+  },
+
+  // 由浏览器自动携带 HttpOnly Cookie。这两个请求都不使用业务请求的凭证或取消信号。
+  async refresh(): Promise<RefreshedToken> {
+    const token = await httpClient.post<unknown>('/auth/refresh', undefined, { anonymous: true })
+    return readAccessToken(token)
+  },
+
+  async logout(): Promise<LogoutResult> {
+    const result = await httpClient.post<unknown>('/auth/logout', undefined, { anonymous: true })
+    if (result !== null) {
+      throw new ApiError('退出响应格式有误，请重试', { kind: 'invalid-response' })
     }
-    return token
+    return result
   },
 }

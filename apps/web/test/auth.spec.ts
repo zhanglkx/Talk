@@ -42,4 +42,24 @@ describe('员工登录', () => {
     expect(post.mock.calls.length).toBe(1)
     expect(getSession()).toBeNull()
   })
+
+  it('续期和退出都是匿名 POST，只使用浏览器自带的 Cookie', async () => {
+    const token = randomBytes(24).toString('hex')
+    const post = vi
+      .spyOn(httpClient, 'post')
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce(null)
+    expect((await authApi.refresh()) === token).toBe(true)
+    await expect(authApi.logout()).resolves.toBeNull()
+    expect(post.mock.calls).toEqual([
+      ['/auth/refresh', undefined, { anonymous: true }],
+      ['/auth/logout', undefined, { anonymous: true }],
+    ])
+  })
+
+  it('不接受错误形状的续期和退出响应', async () => {
+    vi.spyOn(httpClient, 'post').mockResolvedValueOnce(null).mockResolvedValueOnce(undefined)
+    await expect(authApi.refresh()).rejects.toMatchObject({ kind: 'invalid-response' })
+    await expect(authApi.logout()).rejects.toMatchObject({ kind: 'invalid-response' })
+  })
 })
