@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S2.2 刷新](#s22-刷新)验收通过。当前在 [S2.3 退出](#s23-退出)，下一步撤销当前会话并清除 Cookie。
+[S2.3 退出](#s23-退出)接口验收通过。下一步是 [S3.1 恢复登录](#s31-恢复登录)，在 Web 接入退出和页面重载时的续期。
 
 ## 目标与验收
 
@@ -333,4 +333,13 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S2.3 退出
 
-待实现。按[退出接口约定](#三个接口)和[并发场景](#轮换退出和并发)验证主动退出、重复退出、刷新与退出同时发生，以及其他设备的独立会话不受影响。
+2026-12-17 **退出接口验收通过**。首次测试时，没有 Cookie 的请求返回 401，成功响应缺少 `data`，TypeORM 拒绝了没有更新条件的操作。修正后按[退出接口约定](#三个接口)和[并发场景](#轮换退出和并发)复验。
+
+- [退出服务](../../apps/api/src/modules/auth/auth.service.ts)用完整凭证的哈希找回会话，与刷新锁住同一行，只更新本次会话的撤销时间。[连库测试](../../apps/api/test/auth-service.integration-spec.ts)覆盖重复退出、其他设备隔离、未知凭证、过期会话、已用且过期的旧凭证、刷新与退出并发、写入失败后重试。
+- [退出接口](../../apps/api/src/modules/auth/auth.controller.ts)先检查来源，撤销成功后才用相同的名称和路径下发 `Max-Age=0`。缺少 Cookie 也返回 200 和 `data: null`。[接口测试](../../apps/api/test/auth.e2e-spec.ts)核对了 OpenAPI、生产环境的 Secure 属性、跨来源拒绝和服务异常时保留 Cookie。
+- 独立无头 Chrome 访问本机临时测试页，登录、刷新、退出均为 200。退出后刷新请求不再携带 Cookie，返回 401。重复退出返回 200。核对数据库已记录撤销时间，重新提交退出前的 Cookie 也返回 401。已清理临时浏览器配置和测试空间。未连接生产 HTTPS。
+- Node 26.13.0 下在两端运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，API 单测 139/139、Web 59/59。API 追加 `--config ./vitest.config.e2e.ts` 通过 114/114，追加 `--config ./vitest.config.integration.ts` 仅连接本机 `expense_test` 通过 116/116。两端类型检查、oxlint、改动源码 Prettier 和构建通过。Vite 仍提示一个 523.22 kB 的 JS 文件超过 500 kB。按临时 API 的 OpenAPI 文档两次生成 [Web 类型](../../apps/web/src/generated/openapi.ts)，结果一致。
+
+### S3.1 恢复登录
+
+待实现。[退出按钮](../../apps/web/src/layouts/AppLayout.tsx)目前只结束页面内存中的登录。接入退出接口后，在浏览器确认主动退出再按 F5 不会恢复旧账号。正常登录时刷新本人草稿详情应回到原页，恢复期间不显示旧账号内容。
