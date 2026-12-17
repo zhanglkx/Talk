@@ -1,0 +1,35 @@
+docs/plan/README.md
+  s_5c2875be197561::t_c9de5d8294f79a 4,192
+docs/plan/W04-双Token与角色权限.md
+  s_63fbd788b54724::t_1e46e4d0b9121f 668-680
+  s_63fbd788b54724::t_3a4dec6dde2457 681-689
+  s_63fbd788b54724::t_4ff7aea20ed447 659-667
+  s_63fbd788b54724::t_98298e606e094a 631-645
+  s_5c2875be197561::t_3bc62a5cc5c2f7 690
+  s_63fbd788b54724::t_10a635dcd13398 3,159-170,196,691-699
+  s_63fbd788b54724::t_2bdc1055ed6f4f 646-658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "8ed90b4b0b0edb9ae43329d27eed632c1edb28a3",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
