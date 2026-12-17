@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[首次改密状态迁移](#s42-首次改密状态迁移)和[登录、续期接口契约](#s42-登录和续期契约复测)已验证通过，下一步在登录守卫校验会话和改密状态。
+作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。当前进行 [S4.3 修改初始密码](#s43-修改初始密码)，先让改密服务能识别发起请求的会话。
 
 ## 目标与验收
 
@@ -156,6 +156,18 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 先做员工字段和迁移 | 专用库升级后已有 50 人均待改密，密码哈希不变。新增员工默认待改密。模拟一人已改密后重跑 seed，人数、密码和各自状态都不变。仅身份部分匹配仍报冲突 | 从[员工实体](../../apps/api/src/modules/organization/employee.entity.ts)入手，核对[演示员工类型](../../apps/api/src/database/seed-data.ts#L12)和[初始化逻辑](../../apps/api/src/database/seed-employees.ts#L15)。另建迁移，保留旧迁移 |
 | 再接登录、续期和守卫 | 登录和续期都返回最新状态，OpenAPI 同步。待改密账号读写草稿均返回 403 和业务码 40301，无新增记录。停用或会话失效返回 401。已改密员工仍只能读写自己的草稿 | 对照[登录服务](../../apps/api/src/modules/auth/auth.service.ts#L51)和[守卫](../../apps/api/src/modules/auth/auth.guard.ts#L29)。用专用库准备两种改密状态，角色权限校验留到 S5 |
 
+### S4.3 修改初始密码
+
+同一员工在电脑和手机上登录，电脑发起改密。两端的员工 ID 相同，会话 ID 不同。即使电脑通过了守卫，也可能在等待数据库锁时退出登录。改密事务需要复查电脑的那次登录，手机仍在线不能代替这项检查。
+
+| 顺序 | 完成标准 | L1 提示 |
+| --- | --- | --- |
+| 1. 传递当前会话 | 守卫放行后，后续代码能取得已验证的员工 ID 和当前会话 ID。同一员工的两次登录能区分，请求体不能指定身份。原有报销接口仍能取得申请人 | 对照[守卫放行处](../../apps/api/src/modules/auth/auth.guard.ts#L101)、[请求类型](../../apps/api/src/common/request-context.ts#L5)和[申请人身份的读取方式](../../apps/api/src/modules/expense-reports/applicant-identity.ts#L5) |
+| 2. 校验密码输入 | 请求体只收原密码和新密码，保留原始输入。仅新密码检查长度和四类字符，覆盖 7、8、32、33 位及各缺一类的情况 | 参考[登录请求](../../apps/api/src/modules/auth/dto/login.dto.ts)和[请求体校验](../../apps/api/src/common/validation/request-body.ts)，核对[新密码规则](#s41-首次改密设计) |
+| 3. 执行改密事务 | 先锁员工，再锁当前会话并复核。成功时更新密码和改密状态，撤销本人全部旧会话，创建新会话并签发双 Token。失败时全部回滚 | 对照[事务与行锁](#首次改密的事务与行锁)和[失败分支](#改密失败分支评审)，区分失效会话的 401 和有效会话重复改密的 409 |
+| 4. 接入改密接口 | `POST /api/v1/auth/changePassword` 需要有效访问凭证，不依赖刷新凭证。成功返回 200、新的 `accessToken` 和 `hasChangedInitialPassword: true`，提交后通过 HttpOnly Cookie 下发刷新凭证。失败不换发，OpenAPI 与实际响应一致 | 用 `@SkipPasswordCheck()` 仅跳过首次改密限制。核对[认证控制器](../../apps/api/src/modules/auth/auth.controller.ts)的来源检查和 Cookie 写入时机 |
+| 5. 验证并发和回滚 | 两台设备同时改密最多一次成功。成功后旧密码、所有旧会话和旧刷新凭证失效，新密码能登录，新会话可访问业务接口。签发或写入失败时原密码、改密状态和原会话均保留 | 在本机专用库复验[旧密码登录](#旧密码登录与改密并发)、[跨设备续期](#跨设备改密与续期)和[同会话续期](#同一会话改密与续期) |
+
 ### 后续设计
 
 - **角色与权限。** 如何表示员工、角色、权限和部门主管之间的关系？权限变更何时生效？
@@ -181,7 +193,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | S3.2 并发与失败 | 同页多个请求共用一次续期。续期失败不会循环请求，换账号不串数据，保存不重复 | 分别验证查询、保存、登录和刷新请求 |
 | [S4.1 首次改密设计](#s41-首次改密设计) | 说明账号状态、接口、访问限制、改密前后的会话和失败处理，设计评审通过 | 先推演没改密就退出的情况 |
 | [S4.2 识别与限制](#s42-识别与限制) | 新旧员工按设计识别。改密前直接读取或保存草稿都被拒绝，已改密员工可正常使用 | 对照登录、续期和业务请求 |
-| S4.3 修改初始密码 | 只能修改本人的密码。成功后旧密码失效，新密码可登录。验证失败回滚、并发提交和两台设备的会话 | 分别检查密码、改密状态和凭证 |
+| [S4.3 修改初始密码](#s43-修改初始密码) | 只能修改本人的密码。成功后旧密码失效，新密码可登录。验证失败回滚、并发提交和两台设备的会话 | 分别检查密码、改密状态和凭证 |
 | S4.4 页面与联调 | 首次登录、刷新和直达业务地址均不能跳过改密。失败可重试，成功后按设计进入下一页，正常员工仍能恢复原地址 | 用待改密和已改密的账号分别验证 |
 | S5.1 角色与权限设计 | 列出普通员工、财务、管理员可用的功能，明确部门主管的设置规则和迁移方案 | 把角色分配和部门归属分开看 |
 | S5.2 权限校验 | 后端拒绝无权操作。普通员工仍能查询填写草稿所需的类型，维护操作仅管理员可用 | 对照类型查询与新增、编辑、停用 |
@@ -616,3 +628,72 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | `pnpm test`、`pnpm typecheck`、`pnpm lint`、相关文件 Prettier 检查 | API 单测 141/141、Web 测试 83/83 通过，静态检查通过。登录、恢复和续期保留布尔状态，旧会话迟到的响应无法覆盖新会话。旧字符串响应、缺少字段和字符串形式的改密状态均被拒绝 |
 
 **尚未验收。** 守卫对失效会话返回 401、对待改密员工访问草稿返回 403 和业务码 40301 的行为仍待验证。改密接口和浏览器跳转按 S4.3、S4.4 继续。
+
+### S4.2 登录守卫评审
+
+2026-12-17 **工作区评审未通过，仍在 S4.2。** [守卫](../../apps/api/src/modules/auth/auth.guard.ts#L64)已校验访问凭证的签名、用途和必填字段，但只按员工主键查改密状态。以下结果均来自本机 `expense_test` 独立空间，使用真实守卫与草稿接口。
+
+| 必须改 | 复现及实际结果 | 预期 |
+| --- | --- | --- |
+| [未检查会话撤销](../../apps/api/src/modules/auth/auth.guard.ts#L66) | [已改密员工退出](../../apps/api/test/expense-report-ownership.integration-spec.ts#L223)后，核对数据库已有撤销时间。原访问凭证读取列表返回 200，新建返回 201，草稿从 1 条变成 2 条 | 两个请求都应返回 401，草稿数量不变 |
+| [未核对会话有效期、归属和员工启用状态](../../apps/api/src/modules/auth/auth.guard.ts#L68) | [会话不存在、会话过期、属于其他员工、员工停用](../../apps/api/test/expense-report-ownership.integration-spec.ts#L245)四种情况下，读取列表均返回 200 | 按验签后的会话编号查会话及员工，逐项核对。任一条件不符均返回 401 |
+| [待改密与登录失效走同一分支](../../apps/api/src/modules/auth/auth.guard.ts#L74) | [待改密员工读写草稿](../../apps/api/test/expense-report-ownership.integration-spec.ts#L202)都收到 HTTP 401、业务码 401，未写入。续期和退出可用 | 会话有效时返回 HTTP 403、业务码 40301，避免 [Web 触发续期](../../apps/web/src/api/http/client.ts#L131) |
+| 尚无首次改密豁免 | 静态检查仅有 [匿名路由标记](../../apps/api/src/modules/auth/auth.guard.ts#L33)，使用它会跳过身份校验 | 按设计增加 `@SkipPasswordCheck()`，在会话和员工校验通过后只跳过首次改密限制。实际改密接口待 S4.3 验证 |
+
+**时间判断。** [当前比较](../../apps/api/src/modules/auth/auth.guard.ts#L71)用到的 `exp` 是访问凭证的到期时间，验签已检查。会话是否过期还要核对数据库里的 `expiresAt`。
+
+**测试准备与结果。** 新增查库依赖后，首次运行有 21 个单测无法装配、32 个接口测试和 35 个草稿集成测试因缺少对应数据失败。已给[离线测试](../../apps/api/test/support/http.ts)补齐数据源，为[草稿集成测试](../../apps/api/test/support/applicants.ts)插入并清理独立员工和会话。未替换守卫。API 类型、Lint、相关文件 Prettier 和 `git diff --check` 通过。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 141/141 通过。分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口测试 117/117 通过，集成测试 121/127 通过。6 项失败均来自上述新增用例。已改密员工的正常草稿读写和跨员工隔离通过。
+
+### S4.2 登录守卫复评
+
+2026-12-17 **复评未通过，仍在 S4.2。** 上次 6 个失败场景中已修复 4 个。会话撤销、不存在、已过期或员工已停用时，普通业务请求均返回 401。退出后原凭证不能读写草稿，数据库未新增记录。
+
+| 必须改 | 复测结果与预期 |
+| --- | --- |
+| [装饰器提前放行](../../apps/api/src/modules/auth/auth.guard.ts#L44) | [模拟标记方法](../../apps/api/test/unit/auth-guard.spec.ts#L62)无需访问凭证就能通过，凭证无效、会话不存在或已撤销、员工停用时也会放行。有效请求没有写入员工 ID。仅匿名路由可提前放行，改密标记只能跳过首次改密判断。目前仅[登录方法](../../apps/api/src/modules/auth/auth.controller.ts#L57)使用了该标记，登录已有匿名标记。实际改密接口还未实现 |
+| [会话归属](../../apps/api/src/modules/auth/auth.guard.ts#L77) | 员工主键和会话编号分别查到记录，但没有确认它们属于同一人。[会话属于另一名员工](../../apps/api/test/expense-report-ownership.integration-spec.ts#L245)时返回 200，应为 401 |
+| [改密状态分支](../../apps/api/src/modules/auth/auth.guard.ts#L87) | [待改密员工读写草稿](../../apps/api/test/expense-report-ownership.integration-spec.ts#L202)均未写入数据，但仍返回 401。有效会话应收到 HTTP 403 和业务码 40301 |
+| [会话到期边界](../../apps/api/src/modules/auth/auth.guard.ts#L89) | [固定时钟测试](../../apps/api/test/unit/auth-guard.spec.ts#L103)中到期时间与当前时间相等时仍放行，应与续期一致，返回 401 |
+
+在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 141/148 通过，新增 6 个装饰器用例和 1 个到期边界用例失败。分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口测试 117/117 通过，本机 `expense_test` 集成测试 125/127 通过。类型检查、相关文件 Prettier 和 `git diff --check` 通过。Lint 提示 [iat](../../apps/api/src/modules/auth/auth.guard.ts#L82) 未使用。
+
+### S4.2 登录守卫第三次评审
+
+2026-12-17 **评审未通过，仍在 S4.2。** [守卫](../../apps/api/src/modules/auth/auth.guard.ts#L46)现在仅对匿名路由提前放行，首次改密标记只参与改密判断，会话的到期边界已改为小于等于。登录已有匿名标记，[额外的改密标记](../../apps/api/src/modules/auth/auth.controller.ts#L57)应移除，留给后续修改密码方法。
+
+- **编译失败。** [第 95 行](../../apps/api/src/modules/auth/auth.guard.ts#L95)的 `HttpCode.401` 无法解析，`HttpErrorByCode` 是异常类映射。复核了[统一错误过滤器](../../apps/api/src/common/filters/error-response.filter.ts#L27)，向 `ForbiddenException` 传入含整数业务码 40301 和提示的对象，可保留 HTTP 403 和业务码 40301。
+- **会话归属仍未校验。** [查询](../../apps/api/src/modules/auth/auth.guard.ts#L79)仅按会话编号筛选。TypeORM 生成的 SQL 未选择员工主键。[拒绝条件](../../apps/api/src/modules/auth/auth.guard.ts#L88)又将归属相同作为拒绝理由。应同时按会话编号和员工主键查询，移除这条相等即拒绝的判断；或取出员工主键，归属不同时返回 401。
+- **原始工作区验证。** `pnpm --filter @xinghe/api run typecheck`、Lint 和 Prettier 都在第 95 行报语法错误，`git diff --check` 通过。沿用上节 Vitest 单测命令，118 项通过，守卫和认证模块两套测试无法加载。用集成配置运行 `test/expense-report-ownership.integration-spec.ts`，13 项均因编译失败未执行。
+- **单独排查。** 仅在 Vitest 内存转换时将第 95 行替换为抛错占位，未修改后端源码，未验证待改密响应。选跑守卫单测 6/8 通过，模拟仓库返回完整会话时，两项合法请求被错误拒绝。本机 `expense_test` 隔离空间选跑 5/6 通过，会话归属不符仍返回 200。此项排查不计入验收。
+
+### S4.2 登录守卫第四次评审
+
+2026-12-17 **仍有一处必须修改。** 工作区已修复编译错误，改为抛出带 40301 的 `ForbiddenException`，会话归属比较方向也已纠正。但[会话查询](../../apps/api/src/modules/auth/auth.guard.ts#L82)仅选择到期时间和撤销时间。[归属判断](../../apps/api/src/modules/auth/auth.guard.ts#L89)读取的员工主键为 `undefined`，有效会话也被拒绝，待改密请求提前返回 401。保留当前比较时需要在会话查询中选出 `employeeId`。
+
+**验证。** 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts` 复测接口和本机 `expense_test`。原模拟仓库返回整条记录，单测和接口测试通过时，仍有 42 项连库测试失败。已让[模拟仓库](../../apps/api/test/support/http.ts#L18)按查询字段返回数据，并补充[待改密业务请求](../../apps/api/test/unit/auth-guard.spec.ts#L62)的快速回归测试。
+
+| 验证条件 | 单测 | 接口 | 集成 |
+| --- | --- | --- | --- |
+| 当前后端源码 | 146/149 | 85/117 | 85/127 |
+| 仅在 Vitest 内存中给会话查询补选 `employeeId` | 149/149 | 117/117 | 127/127 |
+
+第二行用于确认原因，未改写后端源码，暂不计入验收。API 构建、类型检查、相关文件 Prettier 和 `git diff --check` 通过。Lint 提示守卫中的 `HttpCode`、`HttpErrorByCode` 和登录控制器中的 `SkipPasswordCheck` 未使用。
+
+### S4.2 登录守卫验证通过
+
+2026-12-17 **工作区功能评审通过。** 已核对至 `f9a7dd5`，守卫及新增装饰器为工作区改动。[会话查询](../../apps/api/src/modules/auth/auth.guard.ts#L80)已选取 `employeeId`。本次直接运行当前源码，未做临时替换。
+
+- [草稿接口](../../apps/api/test/expense-report-ownership.integration-spec.ts#L202)在本机 `expense_test` 验证通过。待改密员工读写均返回 403 和业务码 40301，草稿数不变，仍可续期和退出。会话不存在、过期、撤销、归属不符或员工停用时返回 401。已改密员工只能读写自己的草稿。
+- [守卫单测](../../apps/api/test/unit/auth-guard.spec.ts#L72)验证 `@SkipPasswordCheck()` 仅跳过首次改密检查，仍验证身份、会话和员工状态，放行时写入员工主键。[Web 请求测试](../../apps/web/test/http.spec.ts#L347)验证 40301 不会触发续期或重发读写请求，业务码和登录状态均保留。
+- 在 `apps/api` 和 `apps/web` 分别运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 149/149、Web 84/84 通过。API 分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口 117/117、集成 127/127 通过。两端类型检查、API 构建、Web Lint 和 `git diff --check` 通过。
+
+2026-12-17 **提交前复测通过。** 此前提示的 3 个未使用导入和守卫换行问题均已清理。`pnpm lint`、`pnpm typecheck`、API 构建和 11 个改动文件的 Prettier 检查均通过。复跑 `pnpm test`、`pnpm --filter @xinghe/api run test:e2e` 和上述本机专用库集成测试后，新增[已退出的手机不能借用电脑会话](../../apps/api/test/unit/auth-guard.spec.ts#L87)的守卫用例，再运行 `pnpm --filter @xinghe/api run test`，API 单测 150/150 通过。四组测试合计 478/478 通过。实际改密接口和浏览器跳转分别留到 S4.3 和 S4.4 验证。
+
+2026-12-17 **作者确认 S4.2 验收通过。** [员工迁移](#s42-首次改密状态迁移)、[登录与续期](#s42-登录和续期契约复测)及守卫的验收已完成，进入 [S4.3](#s43-修改初始密码)。
+
+### S4.3 当前会话检查
+
+2026-12-17 **开始第 1 步。** 在[守卫单测](../../apps/api/test/unit/auth-guard.spec.ts#L87)模拟同一名待改密员工在两台设备登录。电脑会话有效，允许进入标有 `@SkipPasswordCheck()` 的方法。手机会话已撤销，即使请求体带上电脑的会话 ID，守卫仍返回 401。
+
+- 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 150/150 通过。`tsc --noEmit -p tsconfig.json`、`oxlint --type-aware src/ test/` 通过。Prettier 检查守卫、装饰器、认证控制器和守卫单测通过。
+- 目前守卫放行时只写入员工 ID。当前会话 ID 的传递、实际改密接口、数据库回滚和并发行为尚待实现和验证。页面联调留到 S4.4。
