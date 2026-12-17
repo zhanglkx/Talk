@@ -123,6 +123,7 @@ describe('员工与部门（PostgreSQL）', () => {
           userName: true,
           departmentId: true,
           enabled: true,
+          hasChangedInitialPassword: true,
           passwordHash: true,
         },
       })
@@ -142,16 +143,18 @@ describe('员工与部门（PostgreSQL）', () => {
         expect(row.userName).toBe(userName)
         expect(row.departmentId).toBe(departmentId)
         expect(row.enabled).toBe(enabled)
+        expect(row.hasChangedInitialPassword).toBe(false)
         expect(await verifyPassword(row.passwordHash, password)).toBe(true)
       }
     })
 
-    it('所有员工的 ID 和登录账号都匹配时，改名或停用不会引发冲突', async () => {
+    it('50 人全部匹配时重跑，保留改名、停用和已改密状态', async () => {
       const existing = Object.values(demoEmployees).map(({ id, uid, departmentId }) => ({
         ...employee(departmentId),
         id,
         uid,
         enabled: false,
+        hasChangedInitialPassword: id === first.id,
       }))
       await repository.insert(existing)
       const before = await repository.find({ order: { id: 'ASC' } })
@@ -161,7 +164,7 @@ describe('员工与部门（PostgreSQL）', () => {
       expect(await repository.find({ order: { id: 'ASC' } })).toEqual(before)
     })
 
-    it('从两人补齐到 50 人，保留原有资料和密码，只给新员工设置本次密码', async () => {
+    it('从两人补齐到 50 人，保留已有密码和改密状态，新增员工均待改密', async () => {
       const existing = [
         {
           ...first,
@@ -170,7 +173,7 @@ describe('员工与部门（PostgreSQL）', () => {
           enabled: false,
           passwordHash: 'original-hash-a',
         },
-        { ...second, passwordHash: 'original-hash-b' },
+        { ...second, hasChangedInitialPassword: true, passwordHash: 'original-hash-b' },
       ]
       await repository.insert(existing)
 
@@ -187,7 +190,8 @@ describe('员工与部门（PostgreSQL）', () => {
 
       const added = saved.filter(({ id }) => id !== first.id && id !== second.id)
       expect(added).toHaveLength(48)
-      for (const { passwordHash } of added) {
+      for (const { passwordHash, hasChangedInitialPassword } of added) {
+        expect(hasChangedInitialPassword).toBe(false)
         expect(await verifyPassword(passwordHash, password)).toBe(true)
       }
       expect(await verifyPassword(added[0].passwordHash, password.trim())).toBe(false)
@@ -242,14 +246,19 @@ describe('员工与部门（PostgreSQL）', () => {
     expect(saved.department).toMatchObject({ id: departmentId, name: '财务中心' })
   })
 
-  it('默认启用，能读取所属部门，普通查询不返回密码哈希', async () => {
+  it('默认启用且待改密，能读取所属部门，普通查询不返回密码哈希', async () => {
     const row = employee(await createDepartment())
     await runner.manager.insert(EmployeeEntity, row)
     const saved = await runner.manager.findOneOrFail(EmployeeEntity, {
       where: { uid: row.uid },
       relations: { department: true },
     })
-    expect(saved).toMatchObject({ id: row.id, enabled: true, department: { id: row.departmentId } })
+    expect(saved).toMatchObject({
+      id: row.id,
+      enabled: true,
+      hasChangedInitialPassword: false,
+      department: { id: row.departmentId },
+    })
     expect(saved.passwordHash).toBeUndefined()
   })
 
@@ -264,13 +273,16 @@ describe('员工与部门（PostgreSQL）', () => {
     })
   })
 
-  it.each(['uid', 'department_id'])('员工的 %s 不能为空', async (column) => {
-    const row = employee(await createDepartment())
-    await runner.manager.insert(EmployeeEntity, row)
-    await expect(
-      runner.query(`UPDATE employees SET "${column}" = NULL WHERE id = $1`, [row.id]),
-    ).rejects.toMatchObject({ driverError: { code: '23502', column } })
-  })
+  it.each(['uid', 'department_id', 'has_changed_initial_password'])(
+    '员工的 %s 不能为空',
+    async (column) => {
+      const row = employee(await createDepartment())
+      await runner.manager.insert(EmployeeEntity, row)
+      await expect(
+        runner.query(`UPDATE employees SET "${column}" = NULL WHERE id = $1`, [row.id]),
+      ).rejects.toMatchObject({ driverError: { code: '23502', column } })
+    },
+  )
 
   it('不能给员工分配不存在的部门', async () => {
     await expect(
