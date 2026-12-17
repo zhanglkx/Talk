@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[员工实体和演示数据](#s42-员工实体评审)评审通过，[首次改密状态迁移](#s42-首次改密状态迁移)已在专用库验证通过，下一步接入登录、续期和守卫。
+[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[首次改密状态迁移](#s42-首次改密状态迁移)和[登录、续期接口契约](#s42-登录和续期契约复测)已验证通过，下一步在登录守卫校验会话和改密状态。
 
 ## 目标与验收
 
@@ -589,3 +589,30 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，再加 `--config ./vitest.config.e2e.ts` 复测接口 | 单测 141/141、接口测试 115/115 通过。API 构建、类型检查、Lint 和 6 个改动源码文件的 Prettier 检查通过 |
 
 **待实现和验证。** 登录和续期返回最新改密状态，同步 OpenAPI。守卫对待改密员工访问草稿返回 403 和业务码 40301，停用或会话失效返回 401。
+
+### S4.2 登录和续期评审
+
+2026-12-17 **两个接口的返回值验证通过，评审暂未通过。** 复测了工作区最新的[登录和续期接口](../../apps/api/src/modules/auth/auth.controller.ts#L68)。在本机 `expense_test` 的隔离空间中，[待改密和已改密员工](../../apps/api/test/expense-report-ownership.integration-spec.ts#L189)登录、续期都收到访问凭证和正确的布尔状态。刷新凭证仍通过 HttpOnly Cookie 下发。[只切换员工标记并保留有效会话](../../apps/api/test/auth-service.integration-spec.ts#L132)时，续期能读到新状态。
+
+| 级别 | 位置与影响 | 验证依据 |
+| --- | --- | --- |
+| 必须改 | [登录首次查询](../../apps/api/src/modules/auth/auth.service.ts#L53)缺少约定的员工行悲观读锁。若改密在旧密码校验后、会话创建前完成，撤销旧会话时就会漏掉这次登录 | [双连接测试](../../apps/api/test/auth-service.integration-spec.ts#L150)在插入会话前试锁，另一个连接能立即取得共享锁，也能立即取得写锁 |
+| 必须改 | [OpenAPI 成功响应](../../apps/api/src/modules/auth/auth.openapi.ts#L25)仍把 `data` 定义为字符串。登录和续期都应声明包含访问凭证和布尔改密状态的对象，两个字段均必填 | [两条契约测试](../../apps/api/test/auth.e2e-spec.ts#L91)和两条真实响应对照接口文档的测试失败 |
+| 联调前必须同步 | [Web 登录和续期](../../apps/web/src/api/auth/index.ts#L5)仍只接收字符串。接口文档更新后要重新生成类型，同步调整会话处理 | 在内存中替换 HTTP 返回值，两个调用均接受旧字符串。传入新对象时，无论状态为真或假都抛出 `invalid-response` |
+| 建议改 | [签发凭证](../../apps/api/src/modules/auth/auth.service.ts#L216)后又查询员工。登录和续期分别在首次查员工和关联查询时取出状态即可，避免每次多查一次 | 对照[登录选取的字段](../../apps/api/src/modules/auth/auth.service.ts#L55)和[续期关联的员工字段](../../apps/api/src/modules/auth/auth.service.ts#L113)。同步更新登录响应注释和服务返回值说明 |
+
+**复测结果。** API 的 `typecheck`、`lint` 和 6 个相关源码文件的 Prettier 检查通过。在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 141/141 通过。分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口测试 113/117 通过，4 项因 OpenAPI 失败。集成测试 120/121 通过，1 项因员工行锁失败。Web 的 `auth.spec.ts` 和 `session.spec.ts` 现有测试 24/24 通过，覆盖的是原字符串响应。守卫拦截、实际改密与登录并发、浏览器跳转尚未验收。
+
+2026-12-17 **登录行锁复测通过。** 作者在[登录首次查询](../../apps/api/src/modules/auth/auth.service.ts#L53)加入员工行读锁，登录和续期复用各自查询中的改密状态。在本机 `expense_test` 用上述集成命令筛选 [auth-service.integration-spec.ts](../../apps/api/test/auth-service.integration-spec.ts#L132) 中的改密状态和登录行锁用例，2/2 通过。插入会话前，另一连接可取得同一员工的共享锁，立即申请写锁则返回 `55P03`。这次未复测 OpenAPI，也未执行实际改密流程。
+
+### S4.2 登录和续期契约复测
+
+2026-12-17 **登录和续期的接口契约复测通过，S4.2 继续。** 后端评审至 `bbfd511`。[OpenAPI 成功响应](../../apps/api/src/modules/auth/auth.openapi.ts#L25)要求 `data` 只包含非空字符串 `accessToken` 和布尔值 `hasChangedInitialPassword`，两者必填。外层保留 `requestId`，刷新凭证仅通过 HttpOnly Cookie 下发。
+
+| 操作 | 结果 |
+| --- | --- |
+| `pnpm --filter @xinghe/api run build` 后用本机 `expense_test` 启动临时测试 API，执行 `pnpm --filter @xinghe/web run api:generate` | 生成的[登录](../../apps/web/src/generated/openapi.ts#L1025)和[续期](../../apps/web/src/generated/openapi.ts#L1123)类型与接口一致。初次类型检查发现 Web 仍按字符串读取，已同步调整[响应校验](../../apps/web/src/api/auth/index.ts#L5)和[内存会话](../../apps/web/src/auth/session.ts#L25) |
+| 复跑上节接口测试和本机专用库集成测试 | 接口 117/117、集成 121/121 通过。原有 4 项契约失败和 1 项行锁失败全部修复 |
+| `pnpm test`、`pnpm typecheck`、`pnpm lint`、相关文件 Prettier 检查 | API 单测 141/141、Web 测试 83/83 通过，静态检查通过。登录、恢复和续期保留布尔状态，旧会话迟到的响应无法覆盖新会话。旧字符串响应、缺少字段和字符串形式的改密状态均被拒绝 |
+
+**尚未验收。** 守卫对失效会话返回 401、对待改密员工访问草稿返回 403 和业务码 40301 的行为仍待验证。改密接口和浏览器跳转按 S4.3、S4.4 继续。
