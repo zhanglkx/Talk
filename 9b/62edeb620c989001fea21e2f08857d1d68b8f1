@@ -1,0 +1,48 @@
+apps/web/src/pages/LoginPage.tsx
+  s_63fbd788b54724::t_4e5b7003352f5b 31,33
+apps/web/src/auth/session.ts
+  s_63fbd788b54724::t_4e5b7003352f5b 1,25,37,43,45-49,62,69-71,126-127
+apps/web/src/api/index.ts
+  s_63fbd788b54724::t_4e5b7003352f5b 3
+apps/web/src/api/auth/index.ts
+  s_5c2875be197561::t_01ecbaca468f12 3,5-16,19-22,26,28,33,37-39
+apps/web/src/api/README.md
+  s_63fbd788b54724::t_b94c7c1125bb81 6-7
+apps/web/src/generated/openapi.ts
+  s_63fbd788b54724::t_5045e3f02c946e 1015,1025-1030,1113,1123-1128
+apps/web/src/api/auth/types.ts
+  s_63fbd788b54724::t_4e5b7003352f5b 5-6
+apps/web/src/auth/store.ts
+  s_63fbd788b54724::t_4e5b7003352f5b 7
+apps/web/test/session.spec.ts
+  s_63fbd788b54724::t_b94c7c1125bb81 34-37,44-63,169,175
+  s_63fbd788b54724::t_cd4b032be66628 7,9-10,82,84,105-106,122,129,138,150,164,166,184-185,193
+apps/web/test/auth.spec.ts
+  s_5c2875be197561::t_01ecbaca468f12 16-17,20,22,26,29-45,56,59,61,69-70
+apps/web/test/http.spec.ts
+  s_63fbd788b54724::t_cd4b032be66628 28-29,201,204,214,228,234,247,266,268,271,281-282,295-296,308,314,318-319,326,340,351,359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "9b62edeb620c989001fea21e2f08857d1d68b8f1",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
