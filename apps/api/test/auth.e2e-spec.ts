@@ -24,21 +24,38 @@ describe('登录、刷新与退出接口', () => {
   }
   const verifier = new JwtService({ secret: jwtConfig.secret })
   const password = ` ${randomBytes(24).toString('base64url')} `
-  const first = { uid: randomBytes(12).toString('hex'), id: randomUUIDv7() }
-  const second = { uid: randomBytes(12).toString('hex'), id: randomUUIDv7() }
+  const first = {
+    uid: randomBytes(12).toString('hex'),
+    id: randomUUIDv7(),
+    hasChangedInitialPassword: false,
+  }
+  const second = {
+    uid: randomBytes(12).toString('hex'),
+    id: randomUUIDv7(),
+    hasChangedInitialPassword: true,
+  }
   const disabledUid = randomBytes(12).toString('hex')
   let app: INestApplication<App>
 
   beforeAll(async () => {
     // 只替换数据库，保留 Nest 对登录服务和 JWT 服务的真实装配。
     const passwordHash = await hashPassword(password)
-    const employees = new Map([
-      [first.uid, { id: first.id, enabled: true, passwordHash }],
-      [second.uid, { id: second.id, enabled: true, passwordHash }],
-      [disabledUid, { id: randomUUIDv7(), enabled: false, passwordHash }],
-    ])
+    const employees = [
+      { ...first, enabled: true, passwordHash },
+      { ...second, enabled: true, passwordHash },
+      {
+        uid: disabledUid,
+        id: randomUUIDv7(),
+        enabled: false,
+        passwordHash,
+        hasChangedInitialPassword: false,
+      },
+    ]
     const repository = {
-      findOne: ({ where }: { where: { uid: string } }) => employees.get(where.uid) ?? null,
+      findOne: ({ where }: { where: { uid?: string; id?: string } }) =>
+        employees.find((employee) =>
+          where.uid !== undefined ? employee.uid === where.uid : employee.id === where.id,
+        ) ?? null,
     }
     // 表约束和事务回滚由连库测试验证。接口测试让两次写入走到签发和响应阶段。
     const insert = vi.fn().mockResolvedValue({})
@@ -70,6 +87,33 @@ describe('登录、刷新与退出接口', () => {
     await app?.close()
   })
 
+  it.each([path, '/api/v1/auth/refresh'])(
+    '%s 的 OpenAPI 要求访问凭证和布尔改密状态',
+    async (url) => {
+      const { body: document } = await request(app.getHttpServer())
+        .get('/api/v1/openapi.json')
+        .expect(200)
+      const response = document.paths[url].post.responses['200']
+      const contract = jsonBodyContract(
+        response.content['application/json'].schema,
+        document.components.schemas,
+      )
+      const requestId = randomUUIDv7()
+      const accepts = (data: unknown) => contract.safeParse({ data, requestId }).success
+      const accessToken = randomBytes(24).toString('base64url')
+      expect(accepts({ accessToken, hasChangedInitialPassword: false })).toBe(true)
+      expect(accepts({ accessToken, hasChangedInitialPassword: true })).toBe(true)
+      expect(accepts({ accessToken })).toBe(false)
+      expect(accepts({ hasChangedInitialPassword: false })).toBe(false)
+      expect(accepts({ accessToken: '', hasChangedInitialPassword: false })).toBe(false)
+      expect(accepts({ accessToken, hasChangedInitialPassword: 'false' })).toBe(false)
+      expect(
+        accepts({ accessToken, hasChangedInitialPassword: true, refreshToken: accessToken }),
+      ).toBe(false)
+      expect(accepts(accessToken)).toBe(false)
+    },
+  )
+
   describe('POST /api/v1/auth/refresh', () => {
     const refreshPath = '/api/v1/auth/refresh'
 
@@ -79,6 +123,7 @@ describe('登录、刷新与退出接口', () => {
       const previous = randomBytes(24).toString('base64url')
       const next = {
         accessToken: randomBytes(24).toString('base64url'),
+        hasChangedInitialPassword: true,
         refreshToken: randomBytes(24).toString('base64url'),
         refreshTokenExpiresAt: new Date(Date.now() + 60_000),
       }
@@ -89,7 +134,7 @@ describe('登录、刷新与退出接口', () => {
       return { refresh, previous, next }
     }
 
-    it('仅凭 Cookie 续期，响应体只交付新访问凭证', async () => {
+    it('仅凭 Cookie 续期，响应体只交付新访问凭证和改密状态', async () => {
       const { refresh, previous, next } = mockRefresh()
       const { body: document } = await request(app.getHttpServer())
         .get('/api/v1/openapi.json')
@@ -111,6 +156,7 @@ describe('登录、刷新与退出接口', () => {
       }
       const contract = jsonBodyContract(
         operation.responses['200'].content['application/json'].schema,
+        document.components.schemas,
       )
       const response = await request(app.getHttpServer())
         .post(refreshPath)
@@ -118,9 +164,14 @@ describe('登录、刷新与退出接口', () => {
         .expect(200)
 
       expect(refresh.mock.calls.length).toBe(1)
-      expect(contract.safeParse(response.body).success).toBe(true)
       expect(refresh.mock.calls[0][0] === previous).toBe(true)
-      expect(response.body.data === next.accessToken).toBe(true)
+      expect(typeof response.body.data).toBe('object')
+      expect(Object.keys(response.body.data).sort()).toEqual([
+        'accessToken',
+        'hasChangedInitialPassword',
+      ])
+      expect(response.body.data.accessToken === next.accessToken).toBe(true)
+      expect(response.body.data.hasChangedInitialPassword).toBe(next.hasChangedInitialPassword)
       expect(response.text.includes(next.refreshToken)).toBe(false)
       const cookies: unknown = response.headers['set-cookie']
       if (!Array.isArray(cookies) || typeof cookies[0] !== 'string') throw new Error('缺少刷新凭证')
@@ -130,6 +181,7 @@ describe('登录、刷新与退出接口', () => {
       expect(attributes.includes('SameSite=Strict')).toBe(true)
       expect(attributes.includes('Path=/api/v1/auth')).toBe(true)
       expect(attributes.includes(`Expires=${next.refreshTokenExpiresAt.toUTCString()}`)).toBe(true)
+      expect(contract.safeParse(response.body).success).toBe(true)
     })
 
     it('缺少 Cookie 时返回 401，不修改 Cookie', async () => {
@@ -288,7 +340,10 @@ describe('登录、刷新与退出接口', () => {
     for (const status of [400, 401, 403, 413, 415, 500]) {
       expect(responses[status]).toHaveProperty(['content', 'application/json', 'schema'])
     }
-    const contract = jsonBodyContract(responses['200'].content['application/json'].schema)
+    const contract = jsonBodyContract(
+      responses['200'].content['application/json'].schema,
+      document.components.schemas,
+    )
     vi.stubEnv('NODE_ENV', 'production')
     try {
       const response = await request(server)
@@ -297,7 +352,6 @@ describe('登录、刷新与退出接口', () => {
         .set('Origin', 'https://app.example.test')
         .send({ uid: first.uid, password })
         .expect(200)
-      expect(contract.safeParse(response.body).success).toBe(true)
       const cookies: unknown = response.headers['set-cookie']
       if (!Array.isArray(cookies) || typeof cookies[0] !== 'string') throw new Error('缺少刷新凭证')
       const [pair, ...attributes] = cookies[0].split('; ')
@@ -313,6 +367,7 @@ describe('登录、刷新与退出接口', () => {
         true,
       )
       expect(response.text.includes(refreshToken)).toBe(false)
+      expect(contract.safeParse(response.body).success).toBe(true)
     } finally {
       vi.unstubAllEnvs()
     }
@@ -387,7 +442,9 @@ describe('登录、刷新与退出接口', () => {
       .send({ uid: employee.uid, password })
       .expect(200)
 
-    const token: unknown = response.body.data
+    expect(typeof response.body.data).toBe('object')
+    expect(response.body.data.hasChangedInitialPassword).toBe(employee.hasChangedInitialPassword)
+    const token: unknown = response.body.data.accessToken
     if (typeof token !== 'string') throw new Error('登录成功响应缺少 JWT')
     const claims = await verifier.verifyAsync<{ sub: string; iat: number; exp: number }>(token)
     expect(claims.sub).toBe(employee.id)

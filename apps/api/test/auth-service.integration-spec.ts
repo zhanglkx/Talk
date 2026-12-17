@@ -129,6 +129,47 @@ describe('登录、刷新与退出服务（PostgreSQL）', () => {
     }
   })
 
+  it('登录和续期读取员工当前的首次改密状态', async () => {
+    const login = await service.login(activeUid, password)
+    expect(login.hasChangedInitialPassword).toBe(false)
+    const firstRefresh = await service.refreshToken(login.refreshToken)
+    expect(firstRefresh.hasChangedInitialPassword).toBe(false)
+
+    // 只切换隔离库中的标记，保留有效会话，验证续期不会沿用登录时的旧值。
+    await db.manager.update(EmployeeEntity, activeId, { hasChangedInitialPassword: true })
+    try {
+      const renewed = await service.refreshToken(firstRefresh.refreshToken)
+      expect(renewed.hasChangedInitialPassword).toBe(true)
+      const nextLogin = await service.login(activeUid, password)
+      expect(nextLogin.hasChangedInitialPassword).toBe(true)
+    } finally {
+      await db.manager.update(EmployeeEntity, activeId, { hasChangedInitialPassword: false })
+    }
+  })
+
+  it('密码校验通过、创建会话前，另一连接可以共享读取员工，但不能抢先改密', async () => {
+    let checked = false
+    const probe = {
+      listenTo: () => AuthSessionEntity,
+      async beforeInsert() {
+        // 登录事务占用一个连接。另一个连接立即试锁，避免用延时猜测并发顺序。
+        const sql = 'SELECT 1 FROM employees WHERE id = $1'
+        await db.query(`${sql} FOR SHARE NOWAIT`, [activeId])
+        await expect(db.query(`${sql} FOR UPDATE NOWAIT`, [activeId])).rejects.toMatchObject({
+          driverError: { code: '55P03' }, // PostgreSQL 无法立即取得行锁。
+        })
+        checked = true
+      },
+    }
+    db.subscribers.push(probe)
+    try {
+      await service.login(activeUid, password)
+      expect(checked).toBe(true)
+    } finally {
+      db.subscribers.splice(db.subscribers.indexOf(probe), 1)
+    }
+  })
+
   function countRecords() {
     return Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
   }

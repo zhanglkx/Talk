@@ -65,13 +65,11 @@ export class AuthController {
       throw new UnsupportedMediaTypeException('登录请求需使用 JSON')
     }
 
-    const { accessToken, refreshToken, refreshTokenExpiresAt } = await this.authService.login(
-      dto.uid,
-      dto.password,
-    )
+    const { accessToken, refreshToken, refreshTokenExpiresAt, hasChangedInitialPassword } =
+      await this.authService.login(dto.uid, dto.password)
     setRefreshCookie(response, refreshToken, refreshTokenExpiresAt)
     // passthrough 让 Nest 继续处理返回值。响应拦截器只把访问凭证放进 data。
-    return accessToken
+    return { accessToken, hasChangedInitialPassword }
   }
 
   @Post('refresh')
@@ -86,10 +84,10 @@ export class AuthController {
     if (!oldRefreshToken) throw new UnauthorizedException('请重新登录')
     checkOrigin(request)
 
-    const { accessToken, refreshToken, refreshTokenExpiresAt } =
+    const { accessToken, refreshToken, refreshTokenExpiresAt, hasChangedInitialPassword } =
       await this.authService.refreshToken(oldRefreshToken)
     setRefreshCookie(response, refreshToken, refreshTokenExpiresAt)
-    return accessToken
+    return { accessToken, hasChangedInitialPassword }
   }
 
   @Post('logout')

@@ -24,9 +24,20 @@ function cookieResponse(description: string, cookieDescription: string, data: Sc
 
 function tokenResponse() {
   return cookieResponse(
-    'data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。',
+    'data 包含访问凭证和首次改密状态。刷新凭证仅通过 HttpOnly Cookie 下发。',
     'refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure',
-    { type: 'string', minLength: 1 },
+    {
+      type: 'object',
+      required: ['accessToken', 'hasChangedInitialPassword'],
+      additionalProperties: false,
+      properties: {
+        accessToken: { type: 'string', minLength: 1, description: '访问凭证' },
+        hasChangedInitialPassword: {
+          type: 'boolean',
+          description: '是否已修改初始密码。为 false 时需先修改密码。',
+        },
+      },
+    },
   )
 }
 

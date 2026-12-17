@@ -52,7 +52,8 @@ export class AuthService {
     return this.datasource.transaction(async (manager) => {
       const user = await manager.getRepository(EmployeeEntity).findOne({
         where: { uid },
-        select: { passwordHash: true, enabled: true, id: true },
+        select: { passwordHash: true, enabled: true, id: true, hasChangedInitialPassword: true },
+        lock: { mode: 'pessimistic_read' },
       })
 
       if (!user || !user.enabled) {
@@ -75,7 +76,7 @@ export class AuthService {
       // 在数据库中记录用户的这一次登录，方便后续管理这次登录的有效期、Token 刷新和退出登录。
       // 假设张三分别在电脑和手机上登录。张三在电脑上退出登录时，只需要撤销 S001，手机上的 S002 仍然可以正常续期。
       await manager.getRepository(AuthSessionEntity).insert(session)
-      return this.issueTokens(manager, session, iat)
+      return this.issueTokens(manager, session, iat, user.hasChangedInitialPassword)
     })
   }
 
@@ -110,7 +111,7 @@ export class AuthService {
           employeeId: true,
           expiresAt: true,
           revokedAt: true,
-          employee: { id: true, enabled: true },
+          employee: { id: true, enabled: true, hasChangedInitialPassword: true },
         },
         relations: { employee: true },
         lock: { mode: 'pessimistic_write', tables: ['auth_sessions'] },
@@ -138,7 +139,7 @@ export class AuthService {
       if (result.affected !== 1) throw new UnauthorizedException('请重新登录')
 
       // 新凭证签发或写入失败时，旧凭证的 usedAt 也随事务回滚。
-      return this.issueTokens(manager, session, iat)
+      return this.issueTokens(manager, session, iat, session.employee.hasChangedInitialPassword)
     })
   }
 
@@ -183,6 +184,7 @@ export class AuthService {
     manager: EntityManager,
     session: Pick<AuthSessionEntity, 'id' | 'employeeId' | 'expiresAt'>,
     iat: number,
+    hasChangedInitialPassword: boolean,
   ) {
     // JWT 用整秒表示时间。两份凭证最多只能用到会话到期，Cookie 和数据库与刷新凭证同步。
     // 计算新 Refresh Token 的过期时间，确保它不会超过本次登录的最长有效期
@@ -213,7 +215,12 @@ export class AuthService {
       expiresAt: refreshTokenExpiresAt,
     })
 
-    return { accessToken, refreshToken, refreshTokenExpiresAt }
+    return {
+      accessToken,
+      refreshToken,
+      refreshTokenExpiresAt,
+      hasChangedInitialPassword,
+    }
   }
 
   /**

@@ -59,15 +59,20 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
     )
   }
 
+  function readAccessToken(response: request.Response, hasChangedInitialPassword: boolean) {
+    const token: unknown = response.body.data?.accessToken
+    if (typeof token !== 'string' || !token) throw new Error('响应缺少访问凭证')
+    expect(response.body.data.hasChangedInitialPassword).toBe(hasChangedInitialPassword)
+    return token
+  }
+
   async function login(uid: string, password: string) {
     const server = app.getHttpServer()
     const response = await request(server)
       .post('/api/v1/auth/login')
       .send({ uid, password })
       .expect(200)
-    const token: unknown = response.body.data
-    if (typeof token !== 'string' || !token) throw new Error('登录成功响应缺少凭证')
-    return request.agent(server).set('Authorization', `Bearer ${token}`)
+    return request.agent(server).set('Authorization', `Bearer ${readAccessToken(response, true)}`)
   }
 
   beforeAll(async () => {
@@ -102,6 +107,12 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       await seedDepartments(manager.getRepository(DepartmentEntity))
       await seedEmployees(manager.getRepository(EmployeeEntity), password)
+      // 草稿归属用例中的两人已完成首次改密。只在本套测试的独立空间设置。
+      await manager.update(
+        EmployeeEntity,
+        { id: In([demoEmployees.alice.id, demoEmployees.bob.id]) },
+        { hasChangedInitialPassword: true },
+      )
     })
     schemaCreated = true
 
@@ -175,6 +186,17 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
     }
   }
 
+  it('待改密员工登录和续期都能取得访问凭证，续期后仍需改密', async () => {
+    const browser = request.agent(app.getHttpServer())
+    const loginResponse = await browser
+      .post('/api/v1/auth/login')
+      .send({ uid: demoEmployees.emp203.uid, password })
+      .expect(200)
+    const initial = readAccessToken(loginResponse, false)
+    const refreshed = await browser.post('/api/v1/auth/refresh').expect(200)
+    expect(readAccessToken(refreshed, false) === initial).toBe(false)
+  })
+
   it('甲仅凭 Cookie 连续续期后仍只能读取自己的草稿，旧 Cookie 失效', async () => {
     const server = app.getHttpServer()
     const browser = request.agent(server)
@@ -188,12 +210,14 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
     const oldCookie = cookies[0].split(';')[0]
     const refresh = '/api/v1/auth/refresh'
     const firstRefresh = await browser.post(refresh).expect(200)
-    expect(firstRefresh.body.data === loginResponse.body.data).toBe(false)
+    const firstToken = readAccessToken(firstRefresh, true)
+    expect(firstToken === readAccessToken(loginResponse, true)).toBe(false)
     const replay = await request(server).post(refresh).set('Cookie', oldCookie).expect(401)
     expect(Object.hasOwn(replay.headers, 'set-cookie')).toBe(false)
     const renewed = await browser.post(refresh).expect(200)
-    expect(typeof renewed.body.data).toBe('string')
-    const client = request.agent(server).set('Authorization', `Bearer ${renewed.body.data}`)
+    const token = readAccessToken(renewed, true)
+    expect(token === firstToken).toBe(false)
+    const client = request.agent(server).set('Authorization', `Bearer ${token}`)
     await expectList(client, [legacyReportId])
   })
 

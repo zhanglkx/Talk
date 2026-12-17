@@ -42,6 +42,7 @@ describe('登录路由与模块注册', () => {
     const refreshToken = randomBytes(24).toString('base64url')
     const login = vi.spyOn(app.get(AuthService), 'login').mockResolvedValue({
       accessToken,
+      hasChangedInitialPassword: false,
       refreshToken,
       refreshTokenExpiresAt: new Date(Date.now() + 7 * 86_400_000),
     })
@@ -59,7 +60,13 @@ describe('登录路由与模块注册', () => {
     expect(receivedPassword === password).toBe(true)
     expect(response.text.includes(password.trim())).toBe(false)
     expect(response.text.includes(refreshToken)).toBe(false)
-    expect(response.body.data === accessToken).toBe(true)
+    expect(typeof response.body.data).toBe('object')
+    expect(Object.keys(response.body.data).sort()).toEqual([
+      'accessToken',
+      'hasChangedInitialPassword',
+    ])
+    expect(response.body.data.accessToken === accessToken).toBe(true)
+    expect(response.body.data.hasChangedInitialPassword).toBe(false)
     const cookies: unknown = response.headers['set-cookie']
     if (!Array.isArray(cookies)) throw new Error('未下发刷新凭证 Cookie')
     const cookie = cookies.find(
