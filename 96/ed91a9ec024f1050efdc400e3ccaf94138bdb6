@@ -1,0 +1,20 @@
+apps/web/test/http.spec.ts
+  s_63fbd788b54724::t_7a6578d4cb70d5 63-67
+  s_63fbd788b54724::t_8cfef06c84d4d7 61-62,68,347-359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "96ed91a9ec024f1050efdc400e3ccaf94138bdb6",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
