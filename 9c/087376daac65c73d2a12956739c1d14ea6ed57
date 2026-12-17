@@ -1,0 +1,27 @@
+apps/web/src/auth/session.ts
+  s_5c2875be197561::t_c36e278afd62f6 1-2,4,6-7,10-16,18-19,28-57,61-82,89-93,95-140
+apps/web/test/session.spec.ts
+  s_5c2875be197561::t_c36e278afd62f6 2-5,7,9,12,16-22,27-28,32-82,84-85,87,89-110,112-136,139-143,145-148,150-152,156-167,179-187
+apps/web/src/auth/store.ts
+  s_5c2875be197561::t_c36e278afd62f6 1-28
+apps/web/test/http.spec.ts
+  s_5c2875be197561::t_c36e278afd62f6 5,32-33,39-54,173,178-179,208-211,218-219,225-334
+apps/web/src/api/http/client.ts
+  s_5c2875be197561::t_c36e278afd62f6 4,24-28,38-67,86-98,100-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "9c087376daac65c73d2a12956739c1d14ea6ed57",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
