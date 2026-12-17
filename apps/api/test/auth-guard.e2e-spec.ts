@@ -13,6 +13,7 @@ describe('全局登录守卫与草稿身份', () => {
   const types = '/api/v1/expense-types'
   const health = '/api/v1/health'
   const listReports = vi.fn(() => ({ items: [], total: 0, page: 1, pageSize: 10 }))
+  const createReport = vi.fn()
   const listTypes = vi.fn(() => [])
   let app: INestApplication<App>
   let jwt: JwtService
@@ -21,7 +22,7 @@ describe('全局登录守卫与草稿身份', () => {
     const builder = await apiWithoutDatabase()
     const moduleRef = await builder
       .overrideProvider(ExpenseReportsService)
-      .useValue({ findAll: listReports })
+      .useValue({ findAll: listReports, create: createReport })
       .overrideProvider(ExpenseTypesService)
       .useValue({ findAll: listTypes })
       .compile()
@@ -87,6 +88,25 @@ describe('全局登录守卫与草稿身份', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(401)
     expect(listReports).not.toHaveBeenCalled()
+  })
+
+  it('过期凭证在新增草稿前被守卫拒绝，响应符合 Web 允许重试的条件', async () => {
+    const token = await jwt.signAsync(accessClaims(randomUUIDv7()), { expiresIn: -1 })
+    const response = await request(app.getHttpServer())
+      .post(reports)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        reason: '交通',
+        items: [{ expenseTypeId: randomUUIDv7(), amountCents: 100, incurredOn: '2026-12-17' }],
+      })
+      .expect(401)
+    expect(response.get('X-Request-Id')).toBeTruthy()
+    expect(response.body).toStrictEqual({
+      code: 401,
+      message: '请重新登录',
+      requestId: response.get('X-Request-Id'),
+    })
+    expect(createReport).not.toHaveBeenCalled()
   })
 
   it.each(['甲', '乙'])('员工%s的凭证让草稿列表收到本人的主键', async () => {

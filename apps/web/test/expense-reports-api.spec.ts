@@ -32,8 +32,13 @@ describe('报销草稿业务 API', () => {
     await expenseReportsApi.detail('单/1', options)
     expect(get).toHaveBeenCalledWith('/expense-reports/%E5%8D%95%2F1', options)
     await expenseReportsApi.create(created, options)
-    expect(post).toHaveBeenLastCalledWith('/expense-reports', created, options)
+    const writeOptions = { ...options, retryOnGuardRejection: true }
+    expect(post).toHaveBeenLastCalledWith('/expense-reports', created, writeOptions)
     await expenseReportsApi.update('单/1', updated, options)
-    expect(post).toHaveBeenLastCalledWith('/expense-reports/%E5%8D%95%2F1/update', updated, options)
+    expect(post).toHaveBeenLastCalledWith(
+      '/expense-reports/%E5%8D%95%2F1/update',
+      updated,
+      writeOptions,
+    )
   })
 })

@@ -17,12 +17,14 @@ export const expenseReportsApi = {
     httpClient.get<ExpenseReportDetail>(`${resource}/${encodeURIComponent(id)}`, options),
 
   create: (input: CreateExpenseReportInput, options?: RequestOptions) =>
-    httpClient.post<ExpenseReportDetail>(resource, input, options),
+    httpClient.post<ExpenseReportDetail>(resource, input, {
+      ...options,
+      retryOnGuardRejection: true,
+    }),
 
   update: (id: string, input: UpdateExpenseReportInput, options?: RequestOptions) =>
-    httpClient.post<ExpenseReportDetail>(
-      `${resource}/${encodeURIComponent(id)}/update`,
-      input,
-      options,
-    ),
+    httpClient.post<ExpenseReportDetail>(`${resource}/${encodeURIComponent(id)}/update`, input, {
+      ...options,
+      retryOnGuardRejection: true,
+    }),
 }

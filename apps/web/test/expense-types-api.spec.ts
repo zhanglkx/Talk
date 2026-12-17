@@ -16,6 +16,7 @@ describe('报销类型业务 API 的请求方法与路径', () => {
 
     expect(post).toHaveBeenCalledWith('/expense-types/id%2F%E8%99%9A%E6%9E%84/update', input, {
       signal: controller.signal,
+      retryOnGuardRejection: true,
     })
   })
 })
