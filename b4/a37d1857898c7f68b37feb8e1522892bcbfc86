@@ -1,0 +1,24 @@
+apps/web/src/api/auth/index.ts
+  s_176d309475912f::t_dbf4165b39a03a 3-10,20-32,34
+apps/web/src/api/auth/types.ts
+  s_176d309475912f::t_dbf4165b39a03a 6-9
+apps/web/test/auth.spec.ts
+  s_176d309475912f::t_594c797832bef5 45-47,52-64
+  s_176d309475912f::t_3e50eb099fe4f2 48-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "b4a37d1857898c7f68b37feb8e1522892bcbfc86",
+  "prompts": {},
+  "sessions": {
+    "s_176d309475912f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281f4-121b-7101-9ccb-4e925cb39b47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
