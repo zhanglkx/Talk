@@ -25,6 +25,7 @@ function generateEmployees(departmentId: string, namesByNumber: Record<number, s
       userName,
       departmentId,
       enabled: true,
+      hasChangedInitialPassword: false,
     }
   }
   return employees
@@ -38,6 +39,7 @@ export const demoEmployees: Readonly<Record<string, DemoEmployee>> = {
     userName: 'Alice',
     departmentId: demoDepartments.engineering.id,
     enabled: true,
+    hasChangedInitialPassword: false,
   },
   bob: {
     id: '019aaf98-f000-7000-8000-000000000202',
@@ -45,6 +47,7 @@ export const demoEmployees: Readonly<Record<string, DemoEmployee>> = {
     userName: 'Bob',
     departmentId: demoDepartments.marketing.id,
     enabled: true,
+    hasChangedInitialPassword: false,
   },
   ...generateEmployees(demoDepartments.engineering.id, {
     203: '林知远',

@@ -22,6 +22,9 @@ export class EmployeeEntity {
   @Column({ type: 'boolean', default: true })
   enabled: boolean
 
+  @Column({ type: 'boolean', default: false, name: 'has_changed_initial_password' })
+  hasChangedInitialPassword: boolean
+
   @Column({ type: 'uuid', name: 'department_id' })
   departmentId: string
 

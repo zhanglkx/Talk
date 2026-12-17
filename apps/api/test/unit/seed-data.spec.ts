@@ -28,6 +28,12 @@ describe('演示员工资料', () => {
     }
   })
 
+  it('手写和批量生成的演示员工都从待改密状态开始', () => {
+    for (const employee of employees) {
+      expect(employee.hasChangedInitialPassword).toBe(false)
+    }
+  })
+
   it('研发、市场、财务和行政分别有 20、15、8、7 人', () => {
     const byDepartment = Object.groupBy(employees, ({ departmentId }) => departmentId)
     expect(byDepartment[demoDepartments.engineering.id]).toHaveLength(20)
