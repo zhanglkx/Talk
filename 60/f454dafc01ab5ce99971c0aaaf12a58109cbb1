@@ -1,0 +1,27 @@
+apps/web/src/api/expense-reports/index.ts
+  s_5c2875be197561::t_4f68008475b2a4 20-23,26-29
+apps/web/test/expense-reports-api.spec.ts
+  s_5c2875be197561::t_4f68008475b2a4 35-36,38-42
+apps/web/test/expense-types-api.spec.ts
+  s_5c2875be197561::t_4f68008475b2a4 19
+apps/api/test/auth-guard.e2e-spec.ts
+  s_5c2875be197561::t_4f68008475b2a4 16,25,93-109
+apps/web/src/api/expense-types/index.ts
+  s_5c2875be197561::t_4f68008475b2a4 15,18-21,24-27,30-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "60f454dafc01ab5ce99971c0aaaf12a58109cbb1",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
