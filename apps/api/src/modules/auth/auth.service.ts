@@ -15,18 +15,39 @@ const DAY_SECONDS = 24 * 60 * 60
 const SESSION_SECONDS = 30 * DAY_SECONDS
 const REFRESH_SECONDS = 7 * DAY_SECONDS
 
+/**
+ * 计算刷新凭证的 SHA-256 哈希，供入库和查询时使用，避免在数据库中保存凭证明文。
+ *
+ * @param token 签发后或从 Cookie 中读取的完整刷新凭证。
+ * @returns 由 64 个十六进制字符组成的哈希值。
+ */
 function hashRefreshToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
 @Injectable()
 export class AuthService {
+  /**
+   * Nest 创建认证服务时会注入以下依赖。
+   *
+   * @param datasource 用于开启事务，让会话和凭证的变更一起提交或回滚。
+   * @param jwtService 用于签发和验证 JWT。
+   * @param config 提供刷新凭证的签名密钥和访问凭证的有效期。
+   */
   constructor(
     @InjectDataSource() private readonly datasource: DataSource,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService<ReturnType<typeof validateEnvironment>>,
   ) {}
 
+  /**
+   * 核对员工账号、启用状态和密码。验证通过后创建独立会话，签发访问凭证和刷新凭证。
+   *
+   * @param uid 已去除首尾空白的员工登录账号。
+   * @param password 员工输入的原始密码，保留首尾空格。
+   * @returns 事务提交后的访问凭证、刷新凭证和刷新凭证的到期时间。
+   * @throws {UnauthorizedException} 账号不存在、已停用或密码错误时统一提示“账号或密码错误”。
+   */
   async login(uid: string, password: string) {
     return this.datasource.transaction(async (manager) => {
       const user = await manager.getRepository(EmployeeEntity).findOne({
@@ -44,17 +65,28 @@ export class AuthService {
       }
 
       // 只有登录才新建会话。后续每次轮换都沿用这个 ID 和 30 天的截止时间。
+      // Issued At 的缩写，表示 Token 的签发时间。
       const iat = Math.floor(Date.now() / 1000)
       const session = {
         id: randomUUIDv7(),
         employeeId: user.id,
         expiresAt: new Date((iat + SESSION_SECONDS) * 1000),
       }
+      // 在数据库中记录用户的这一次登录，方便后续管理这次登录的有效期、Token 刷新和退出登录。
+      // 假设张三分别在电脑和手机上登录。张三在电脑上退出登录时，只需要撤销 S001，手机上的 S002 仍然可以正常续期。
       await manager.getRepository(AuthSessionEntity).insert(session)
       return this.issueTokens(manager, session, iat)
     })
   }
 
+  /**
+   * 在原会话中换发两份凭证，保持会话截止时间不变。
+   * 同一份刷新凭证只能成功使用一次。换发失败时，事务会回滚旧凭证的使用标记。
+   *
+   * @param oldRefreshToken 浏览器通过 refresh_token Cookie 提交的旧刷新凭证。
+   * @returns 新的访问凭证、刷新凭证和用于设置 Cookie 的到期时间。
+   * @throws {UnauthorizedException} 凭证无效或已用、会话失效、员工身份不符或账号停用时抛出。
+   */
   async refreshToken(oldRefreshToken: string) {
     const { sub, sessionId, jti, exp } = await this.verifyRefreshToken(oldRefreshToken)
     const tokenHash = hashRefreshToken(oldRefreshToken)
@@ -110,6 +142,15 @@ export class AuthService {
     })
   }
 
+  /**
+   * 校验刷新凭证的签名、有效期、用途和必填字段。
+   * 校验通过后，refreshToken 还需在事务中确认会话仍有效、凭证未被使用。
+   *
+   * @param token 从 refresh_token Cookie 读取的完整 JWT。
+   * @returns 校验后的凭证信息，包括员工 ID（sub）、会话 ID（sessionId）、
+   * 刷新凭证 ID（jti）、用途（type）和到期时间（exp，单位为秒）。
+   * @throws {UnauthorizedException} 凭证无效、已过期或用途不符时抛出。
+   */
   private async verifyRefreshToken(token: string) {
     // validateEnvironment 通过 readJwtConfig 注册了 jwtConfig，刷新凭证使用独立的签名密钥。
     const secret = this.config.getOrThrow('jwtConfig.refreshSecret', { infer: true })
@@ -128,19 +169,33 @@ export class AuthService {
     return claims.data
   }
 
+  /**
+   * 登录和续期共用的签发逻辑。两份凭证最晚在会话到期时失效。
+   * 将新刷新凭证的哈希写入数据库后，调用方才能提交本次事务。
+   *
+   * @param manager 调用方当前事务的实体管理器，用于保存新凭证记录。
+   * @param session 本次登录的会话，包含会话 ID、员工 ID 和会话截止时间。
+   * @param iat 两份 JWT 共用的签发时间（Unix 时间戳，单位为秒）。
+   * @returns 访问凭证、刷新凭证和与数据库记录一致的刷新凭证到期时间。
+   * @throws {UnauthorizedException} 会话剩余有效期不足一整秒时抛出。
+   */
   private async issueTokens(
     manager: EntityManager,
     session: Pick<AuthSessionEntity, 'id' | 'employeeId' | 'expiresAt'>,
     iat: number,
   ) {
     // JWT 用整秒表示时间。两份凭证最多只能用到会话到期，Cookie 和数据库与刷新凭证同步。
+    // 计算新 Refresh Token 的过期时间，确保它不会超过本次登录的最长有效期
     const remaining = Math.floor(session.expiresAt.getTime() / 1000) - iat
     if (remaining <= 0) throw new UnauthorizedException('请重新登录')
     const { expiresIn, refreshSecret } = this.config.getOrThrow('jwtConfig', { infer: true })
     const refreshSeconds = Math.min(REFRESH_SECONDS, remaining)
+    // 计算具体的过期日期
     const refreshTokenExpiresAt = new Date((iat + refreshSeconds) * 1000)
 
     const base = { sub: session.employeeId, sessionId: session.id, iat }
+    // 在 [auth.module.ts 第 15 行](./auth.module.ts#L15) 已经配置了默认密钥。
+    //可以简单理解为 JwtService 内部会这样选择密钥。  const secret = 本次传入的密钥 || 模块配置的默认密钥
     const accessToken = await this.jwtService.signAsync(
       { ...base, type: 'access', jti: randomUUIDv7() },
       { algorithm: 'HS256', expiresIn: Math.min(expiresIn, remaining) },
