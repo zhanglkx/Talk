@@ -1,0 +1,21 @@
+apps/api/test/auth-service.integration-spec.ts
+  s_63fbd788b54724::t_b80f5e5a12a45c 178
+  s_63fbd788b54724::t_7d6581397f36e6 678-680,685-701,703-732,734-743
+  s_63fbd788b54724::t_443e9ad7957639 179-183,185-192,194,196,665-677,681-684,702,733
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "f28f204195213d6a4ef76ca5d2f756b5ca2c2b98",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
