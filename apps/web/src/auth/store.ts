@@ -4,6 +4,7 @@ import { createStore } from 'zustand/vanilla'
 export interface Session {
   readonly id: number
   readonly accessToken: string
+  readonly hasChangedInitialPassword: boolean
   readonly signal: AbortSignal
   readonly pending: Promise<void> | undefined
   needsRefresh: () => boolean

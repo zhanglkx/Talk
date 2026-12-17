@@ -1,4 +1,4 @@
-import { ApiError, authApi } from '@/api/index.ts'
+import { ApiError, authApi, type LoginResult } from '@/api/index.ts'
 import { getSession, sessionStore, type Session } from '@/auth/store.ts'
 
 export { getSession, sessionStore }
@@ -22,7 +22,7 @@ function readClaims(token: string) {
 
 let nextId = 0
 
-export function startSession(accessToken: string) {
+export function startSession({ accessToken, hasChangedInitialPassword }: LoginResult) {
   getSession()?.end('logout')
   const controller = new AbortController()
   const original = readClaims(accessToken)
@@ -34,14 +34,19 @@ export function startSession(accessToken: string) {
     try {
       const next = await authApi.refresh()
       if (getSession() !== session) return
-      const claims = readClaims(next)
+      const claims = readClaims(next.accessToken)
       // 另一标签页可能已更换 Cookie，不能把旧表单提交到另一人或另一次登录。
       if (original?.session !== claims?.session || original?.employee !== claims?.employee) {
         session.end('expired')
         return
       }
-      accessToken = next
+      accessToken = next.accessToken
       deadline = claims?.expiresAt
+      if (hasChangedInitialPassword !== next.hasChangedInitialPassword) {
+        hasChangedInitialPassword = next.hasChangedInitialPassword
+        // 通知订阅改密状态的页面，同时沿用当前会话和请求取消信号。
+        sessionStore.setState({ active: session })
+      }
     } catch (error) {
       if (getSession() !== session) return
       if (error instanceof ApiError && error.status === 401) {
@@ -54,12 +59,15 @@ export function startSession(accessToken: string) {
     }
   }
 
-  // 同一次登录只替换凭证。保持对象、取消信号和布局的 key 不变，避免卸载正在填写的表单。
+  // 续期保持对象、取消信号和布局的 key 不变，避免卸载正在填写的表单。
   const session: Session = {
     id: ++nextId,
     signal: controller.signal,
     get accessToken() {
       return accessToken
+    },
+    get hasChangedInitialPassword() {
+      return hasChangedInitialPassword
     },
     get pending() {
       return pending
@@ -115,8 +123,8 @@ export async function restoreSession() {
 
   sessionStore.setState({ phase: 'restoring' })
   try {
-    const token = await authApi.refresh()
-    if (sessionStore.getState().phase === 'restoring') startSession(token)
+    const result = await authApi.refresh()
+    if (sessionStore.getState().phase === 'restoring') startSession(result)
   } catch (error) {
     if (sessionStore.getState().phase !== 'restoring') return
     const anonymous = error instanceof ApiError && error.status === 401

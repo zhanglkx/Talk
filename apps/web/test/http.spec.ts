@@ -25,6 +25,8 @@ function success(response: ServerResponse, data: unknown) {
 }
 
 describe('公共 HTTP 请求契约', () => {
+  const firstLogin = { accessToken: 'test-first', hasChangedInitialPassword: true }
+  const secondLogin = { accessToken: 'test-second', hasChangedInitialPassword: true }
   let baseURL: string
   let client: ReturnType<typeof createHttpClient>
   let onSlowRequest: (() => void) | undefined
@@ -196,10 +198,10 @@ describe('公共 HTTP 请求契约', () => {
 
   it('每次请求使用当前凭证，匿名请求不带凭证，清空后不再发送旧值', async () => {
     await expect(client.get('/identity')).resolves.toBe('anonymous')
-    startSession('test-first')
+    startSession(firstLogin)
     await expect(client.get('/identity')).resolves.toBe('first')
     await expect(client.post('/identity', {}, { anonymous: true })).resolves.toBe('anonymous')
-    startSession('test-second')
+    startSession(secondLogin)
     await expect(client.post('/identity', {})).resolves.toBe('second')
     getSession()?.end('logout')
     await expect(client.get('/identity')).resolves.toBe('anonymous')
@@ -209,7 +211,7 @@ describe('公共 HTTP 请求契约', () => {
     const refresh = vi
       .spyOn(authApi, 'refresh')
       .mockRejectedValue(new ApiError('请重新登录', { kind: 'http', status: 401 }))
-    startSession('test-first')
+    startSession(firstLogin)
     const received = new Promise<void>((resolve) => {
       onSlowRequest = resolve
     })
@@ -223,13 +225,13 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('并发查询和保存共用一次续期，新查询等待，旧 401 迟到也只重放一次', async () => {
-    let finish!: (token: string) => void
+    let finish!: (result: typeof firstLogin) => void
     const refresh = vi.spyOn(authApi, 'refresh').mockReturnValue(
       new Promise((resolve) => {
         finish = resolve
       }),
     )
-    startSession('test-first')
+    startSession(firstLogin)
     const late = client.get('/protected/late')
     const list = client.get('/protected/list')
     const save = client.post('/protected/save', { reason: '交通' }, { retryOnGuardRejection: true })
@@ -242,7 +244,7 @@ describe('公共 HTTP 请求契约', () => {
     const queued = client.get('/protected/new-query')
     controller.abort()
     await expect(cancel).rejects.toMatchObject({ kind: 'canceled' })
-    finish('test-second')
+    finish(secondLogin)
     await expect(Promise.all([list, save, queued])).resolves.toEqual(['ok', 'ok', 'ok'])
     releaseLate!()
     await expect(late).resolves.toBe('ok')
@@ -261,12 +263,12 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('本地已到期直接用新凭证发送，重发后仍为 401 也不会循环', async () => {
-    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue('test-second')
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue(secondLogin)
     const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url')
-    startSession(`header.${payload}.signature`)
+    startSession({ ...firstLogin, accessToken: `header.${payload}.signature` })
     await expect(client.get('/protected/list')).resolves.toBe('ok')
     expect(received).toEqual(['/protected/list/new'])
-    startSession('test-first')
+    startSession(firstLogin)
     await expect(client.get('/protected/always')).rejects.toMatchObject({ status: 401 })
     expect(refresh.mock.calls.length).toBe(2)
     expect(received.slice(1)).toEqual(['/protected/always/old', '/protected/always/new'])
@@ -276,8 +278,8 @@ describe('公共 HTTP 请求契约', () => {
     const refresh = vi
       .spyOn(authApi, 'refresh')
       .mockRejectedValueOnce(new ApiError('服务故障', { kind: 'http', status: 503 }))
-      .mockResolvedValueOnce('test-second')
-    startSession('test-first')
+      .mockResolvedValueOnce(secondLogin)
+    startSession(firstLogin)
     const late = client.get('/protected/late')
     await vi.waitFor(() => expect(releaseLate).toBeDefined())
     await expect(client.get('/protected/list')).rejects.toMatchObject({ kind: 'refresh' })
@@ -290,8 +292,8 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('没有明确的守卫拒绝证据或业务未授权重发的 POST 不重试', async () => {
-    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue('test-second')
-    startSession('test-first')
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue(secondLogin)
+    startSession(firstLogin)
     for (const path of ['/unauthorized', '/protected/other', '/protected/mismatch'] as const) {
       await expect(client.post(path, {}, { retryOnGuardRejection: true })).rejects.toMatchObject({
         status: 401,
@@ -303,25 +305,25 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('旧登录正在等待续期时换人，原草稿不会以新身份提交', async () => {
-    let finish!: (token: string) => void
+    let finish!: (result: typeof firstLogin) => void
     const refresh = vi.spyOn(authApi, 'refresh').mockReturnValue(
       new Promise((resolve) => {
         finish = resolve
       }),
     )
-    startSession('test-first')
+    startSession(firstLogin)
     const old = client.post('/protected/save', {}, { retryOnGuardRejection: true })
     const canceled = expect(old).rejects.toMatchObject({ kind: 'canceled' })
     await vi.waitFor(() => expect(refresh.mock.calls.length).toBe(1))
-    startSession('test-second')
-    finish('test-first')
+    startSession(secondLogin)
+    finish(firstLogin)
     await canceled
     await expect(client.get('/identity')).resolves.toBe('second')
     expect(received).toEqual(['/protected/save/old'])
   })
 
   it('写入结果未知时不重发，断网、超时和 5xx 均保留登录', async () => {
-    startSession('test-first')
+    startSession(firstLogin)
     const refresh = vi.spyOn(authApi, 'refresh')
     const options = { retryOnGuardRejection: true }
     await expect(client.post('/unavailable', {}, options)).rejects.toMatchObject({ status: 503 })
@@ -335,7 +337,7 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('登录接口的 401 和其他接口的 403、503 或断网都不会结束当前登录', async () => {
-    startSession('test-first')
+    startSession(firstLogin)
     await expect(client.post('/unauthorized', {}, { anonymous: true })).rejects.toMatchObject({
       status: 401,
     })
@@ -346,7 +348,7 @@ describe('公共 HTTP 请求契约', () => {
   })
 
   it('切换账号取消旧查询，调用方也能独立取消新查询', async () => {
-    startSession('test-first')
+    startSession(firstLogin)
     const controller = new AbortController()
     const received = new Promise<void>((resolve) => {
       onSlowRequest = resolve
@@ -354,7 +356,7 @@ describe('公共 HTTP 请求契约', () => {
     const old = client.get('/slow', { signal: controller.signal })
     const canceled = expect(old).rejects.toMatchObject({ kind: 'canceled' })
     await received
-    startSession('test-second')
+    startSession(secondLogin)
     await canceled
     expect(controller.signal.aborted).toBe(false)
     controller.abort()

@@ -28,9 +28,9 @@ export default function LoginPage({ expired }: { expired: boolean }) {
     setSubmitting(true)
     setError('')
     try {
-      const accessToken = await authApi.login(values, { signal: controller.signal })
+      const result = await authApi.login(values, { signal: controller.signal })
       if (controller.signal.aborted) return
-      startSession(accessToken)
+      startSession(result)
     } catch (cause) {
       if (!controller.signal.aborted && !isRequestCanceled(cause)) setError(loginError(cause))
     } finally {

@@ -3,8 +3,8 @@
 调用方向：页面 / 业务 Hook → `@/api/index.ts` → 业务 API → `http/client.ts` → Axios。
 
 - `http/client.ts` 统一管理 `/api/v1` 前缀、10 秒默认超时和 AbortSignal。成功 JSON 采用 `{ data, requestId }` 格式，客户端检查这两项后只返回 `data`。204 空响应返回 `undefined`。
-- `auth/` 的登录、续期、退出请求都不带 Bearer 凭证，不参与自动续期。账号去掉首尾空白，密码按原样发送。续期、退出无需请求体，由浏览器携带 HttpOnly Cookie。请求和返回类型来自 OpenAPI，登录和续期检查非空访问凭证，退出检查 `null`。
-- [登录状态](../auth/session.ts)只在内存中保存访问凭证。启动时先尝试续期，再决定是否显示原地址的页面。仅在首次恢复返回 401 时安静显示登录页，临时故障保留原地址供重试。主动退出会取消当前业务请求、卸载缓存，等待进行中的续期结束后再请求退出。退出确认前禁用新登录，`sessionStorage` 只记录本标签页尚未确认退出的标记。
+- `auth/` 的登录、续期、退出请求都不带 Bearer 凭证，不参与自动续期。账号去掉首尾空白，密码按原样发送。续期、退出无需请求体，由浏览器携带 HttpOnly Cookie。请求和返回类型来自 OpenAPI。登录和续期的 `data` 仅含非空访问凭证 `accessToken` 和布尔值 `hasChangedInitialPassword`，其中 `false` 表示仍需修改初始密码。退出检查 `null`。
+- [登录状态](../auth/session.ts)只在内存中保存访问凭证和首次改密状态。启动时先尝试续期，再决定是否显示原地址的页面。仅在首次恢复返回 401 时安静显示登录页，临时故障保留原地址供重试。主动退出会取消当前业务请求、卸载缓存，等待进行中的续期结束后再请求退出。退出确认前禁用新登录，`sessionStorage` 只记录本标签页尚未确认退出的标记。
 - `http/errors.ts`：将错误转为 `ApiError`，保留 `kind`、HTTP `status`、服务端提供的整数错误码 `code`、`requestId` 和可选的 `fieldErrors`（每项 `path` + `message`，结构不合格时整组忽略，5xx 不保留）。兼容当前 Nest 错误和校验提示数组；5xx 使用统一提示。错误对象不保存原始请求体和认证配置。
 - `health/`、`expense-types/`、`expense-reports/` 各自维护方法和业务类型别名，通过公共 HTTP 客户端收发请求。输入、查询参数及返回数据的类型来自生成文件。
 - `index.ts`：页面与业务 Hook 的公共入口，显式导出业务 API、类型和公共错误，不导出 HTTP 实例。

@@ -1012,7 +1012,7 @@ export interface operations {
       }
     }
     responses: {
-      /** @description data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。 */
+      /** @description data 包含访问凭证和首次改密状态。刷新凭证仅通过 HttpOnly Cookie 下发。 */
       200: {
         headers: {
           'X-Request-Id': string
@@ -1022,7 +1022,12 @@ export interface operations {
         }
         content: {
           'application/json': {
-            data: string
+            data: {
+              /** @description 访问凭证 */
+              accessToken: string
+              /** @description 是否已修改初始密码。为 false 时需先修改密码。 */
+              hasChangedInitialPassword: boolean
+            }
             /** Format: uuid */
             requestId: string
           }
@@ -1105,7 +1110,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。 */
+      /** @description data 包含访问凭证和首次改密状态。刷新凭证仅通过 HttpOnly Cookie 下发。 */
       200: {
         headers: {
           'X-Request-Id': string
@@ -1115,7 +1120,12 @@ export interface operations {
         }
         content: {
           'application/json': {
-            data: string
+            data: {
+              /** @description 访问凭证 */
+              accessToken: string
+              /** @description 是否已修改初始密码。为 false 时需先修改密码。 */
+              hasChangedInitialPassword: boolean
+            }
             /** Format: uuid */
             requestId: string
           }
