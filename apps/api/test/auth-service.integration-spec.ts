@@ -3,7 +3,8 @@ import { HttpException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import { DataSource } from 'typeorm'
-import { hashPassword } from '@/common/security/password-hash.js'
+import { getSqlState } from '@/common/database/sql-state.js'
+import * as passwords from '@/common/security/password-hash.js'
 import { readJwtConfig } from '@/config/environment.js'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
@@ -15,7 +16,7 @@ import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
-describe('登录、刷新与退出服务（PostgreSQL）', () => {
+describe('认证服务（PostgreSQL）', () => {
   // 服务会自己开启事务，连接池里的每个连接都要指向同一个隔离空间。
   const schema = `w03_auth_${randomUUIDv7().replaceAll('-', '')}`
   const db = new DataSource({
@@ -56,7 +57,7 @@ describe('登录、刷新与退出服务（PostgreSQL）', () => {
           departmentId,
           userName: '测试员工',
           enabled: uid === activeUid,
-          passwordHash: await hashPassword(password),
+          passwordHash: await passwords.hashPassword(password),
         })
       }
     } finally {
@@ -469,5 +470,197 @@ describe('登录、刷新与退出服务（PostgreSQL）', () => {
 
   it('账号不存在时返回与密码错误相同的 401', async () => {
     await expectUnauthorized(randomUUIDv7(), password)
+  })
+
+  describe('首次改密的加锁与校验', () => {
+    const newPassword = randomBytes(12).toString('hex') + 'Aa1!'
+    let employeeId: string
+    let employeeUid: string
+    let sessionId: string
+
+    beforeEach(async () => {
+      // 每次使用独立的员工和会话，改密成功也不会改变其他用例的初始状态。
+      employeeId = randomUUIDv7()
+      employeeUid = randomUUIDv7()
+      sessionId = randomUUIDv7()
+      const { departmentId, passwordHash } = await db.manager.findOneOrFail(EmployeeEntity, {
+        where: { id: activeId },
+        select: { departmentId: true, passwordHash: true },
+      })
+      await db.manager.insert(EmployeeEntity, {
+        id: employeeId,
+        uid: employeeUid,
+        departmentId,
+        userName: '改密测试员工',
+        passwordHash,
+      })
+      await db.manager.insert(AuthSessionEntity, {
+        id: sessionId,
+        employeeId,
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+    })
+
+    function readEmployee() {
+      return db.manager.findOneOrFail(EmployeeEntity, {
+        where: { id: employeeId },
+        select: { passwordHash: true, hasChangedInitialPassword: true },
+      })
+    }
+
+    // 只断言公开的状态和提示，避免失败时输出成功请求返回的凭证。
+    async function change(input = password) {
+      try {
+        await service.changePassword(sessionId, employeeId, input, newPassword)
+        return { status: 200 }
+      } catch (error) {
+        if (error instanceof HttpException) {
+          const response = error.getResponse()
+          const fieldErrors =
+            typeof response === 'object' && 'fieldErrors' in response
+              ? response.fieldErrors
+              : undefined
+          return { status: error.getStatus(), message: error.message, fieldErrors }
+        }
+        // 数据库异常可能包含写入参数，避免把密码哈希带进测试输出。
+        const state = getSqlState(error)
+        if (state) throw new Error(`改密发生数据库异常，状态码 ${state}`)
+        throw error
+      }
+    }
+
+    it('首次改密更新本人密码和状态，新会话从签发时起有效 30 天', async () => {
+      const updated = await service.changePassword(sessionId, employeeId, password, newPassword)
+      const employee = await readEmployee()
+      expect(employee.hasChangedInitialPassword).toBe(true)
+      expect(updated.hasChangedInitialPassword).toBe(true)
+      const claims = await jwt.verifyAsync<{ sessionId: string; sub: string; iat: number }>(
+        updated.accessToken,
+      )
+      expect(claims.sub).toBe(employeeId)
+      expect(claims.sessionId).not.toBe(sessionId)
+      const session = await db.manager.findOneByOrFail(AuthSessionEntity, { id: claims.sessionId })
+      expect(session.employeeId).toBe(employeeId)
+      expect(session.revokedAt).toBeNull()
+      expect(session.expiresAt.getTime()).toBe((claims.iat + 30 * 86_400) * 1000)
+      await expectUnauthorized(employeeUid, password)
+      const login = await service.login(employeeUid, newPassword)
+      expect(login.hasChangedInitialPassword).toBe(true)
+    })
+
+    it('原密码错误返回 400，保留密码、改密状态和会话', async () => {
+      const before = await readEmployee()
+      const counts = await countRecords()
+      const hash = vi.spyOn(passwords, 'hashPassword')
+      try {
+        const result = await change(password.trim())
+        expect(result).toEqual({
+          status: 400,
+          message: '原密码错误',
+          fieldErrors: [{ path: ['oldPassword'], message: '原密码错误' }],
+        })
+        expect(hash.mock.calls.length).toBe(0)
+      } finally {
+        hash.mockRestore()
+      }
+      const after = await readEmployee()
+      expect(after.passwordHash === before.passwordHash).toBe(true)
+      expect(after.hasChangedInitialPassword).toBe(false)
+      expect(
+        (await db.manager.findOneByOrFail(AuthSessionEntity, { id: sessionId })).revokedAt,
+      ).toBeNull()
+      expect(await countRecords()).toEqual(counts)
+    })
+
+    it.each([
+      { name: '原密码正确', correct: true },
+      { name: '原密码错误', correct: false },
+    ])('会话有效但已完成首次改密，$name 时也应在验证密码前返回 409', async ({ correct }) => {
+      await db.manager.update(EmployeeEntity, employeeId, { hasChangedInitialPassword: true })
+      const verify = vi.spyOn(passwords, 'verifyPassword')
+      try {
+        const result = await change(correct ? password : password.trim())
+        expect(result).toEqual({ status: 409, message: '已经完成首次改密' })
+        expect(verify.mock.calls.length).toBe(0)
+      } finally {
+        verify.mockRestore()
+      }
+    })
+
+    it.each([
+      { name: '员工不存在', missingEmployee: true },
+      { name: '员工停用', employee: { enabled: false } },
+      { name: '会话不存在', missingSession: true },
+      { name: '他人的会话', session: { employeeId: activeId } },
+      { name: '会话已过期', session: { expiresAt: new Date(0) } },
+      { name: '会话已撤销', session: { revokedAt: new Date() } },
+      {
+        name: '改密后旧会话已撤销',
+        employee: { hasChangedInitialPassword: true },
+        session: { revokedAt: new Date() },
+      },
+    ])('$name 时应在处理密码之前返回 401', async (scenario) => {
+      if (scenario.missingEmployee) employeeId = randomUUIDv7()
+      if (scenario.missingSession) sessionId = randomUUIDv7()
+      if (scenario.employee) await db.manager.update(EmployeeEntity, employeeId, scenario.employee)
+      if (scenario.session) await db.manager.update(AuthSessionEntity, sessionId, scenario.session)
+      // 只看 401 会掩盖错误分支，例如已过期会话走到密码比对才被拒绝。
+      const verify = vi.spyOn(passwords, 'verifyPassword')
+      const hash = vi.spyOn(passwords, 'hashPassword')
+      try {
+        expect(await change()).toMatchObject({ status: 401 })
+        expect(verify.mock.calls.length + hash.mock.calls.length).toBe(0)
+      } finally {
+        verify.mockRestore()
+        hash.mockRestore()
+      }
+    })
+
+    it.each([
+      { name: '会话仍有效，原密码错误返回 400', expiresWhileWaiting: false, status: 400 },
+      { name: '会话恰好到期，优先返回 401', expiresWhileWaiting: true, status: 401 },
+    ])('改密持有员工写锁并等待会话写锁，拿到锁时$name', async ({ expiresWhileWaiting, status }) => {
+      const holder = db.createQueryRunner()
+      try {
+        await holder.startTransaction()
+        // 共享锁允许其他连接共享读取，只有申请写锁的改密请求才需要等待。
+        // PID（Process ID，进程编号）用于识别持锁的数据库连接。
+        const [owner]: { pid: number; expiresAt: Date }[] = await holder.query(
+          'SELECT pg_backend_pid() AS pid, expires_at AS "expiresAt" FROM auth_sessions WHERE id = $1 FOR SHARE',
+          [sessionId],
+        )
+        const pending = change(password.trim())
+        let result
+        try {
+          // 通过另一连接查看阻塞关系，避免沿用当前事务的统计快照。
+          await vi.waitFor(
+            async () => {
+              const blocked = await db.query(
+                `SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))`,
+                [owner.pid],
+              )
+              expect(blocked).toHaveLength(1)
+            },
+            { timeout: 2000 },
+          )
+          await expect(
+            db.query('SELECT 1 FROM employees WHERE id = $1 FOR SHARE NOWAIT', [employeeId]),
+          ).rejects.toMatchObject({ driverError: { code: '55P03' } })
+          if (expiresWhileWaiting) {
+            // 确认改密已被阻塞后再推进应用时间，数据库锁和等待仍使用真实连接。
+            vi.useFakeTimers({ toFake: ['Date'], now: owner.expiresAt })
+          }
+        } finally {
+          await holder.rollbackTransaction()
+          result = await pending
+        }
+        expect(result.status).toBe(status)
+      } finally {
+        if (expiresWhileWaiting) vi.useRealTimers()
+        if (holder.isTransactionActive) await holder.rollbackTransaction()
+        await holder.release()
+      }
+    })
   })
 })
