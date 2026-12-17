@@ -58,6 +58,14 @@ describe('公共 HTTP 请求契约', () => {
     if (path === '/health') return success(response, { status: 'ok' })
     if (path === '/unauthorized') return json(response, 401, { message: '请先登录' })
     if (path === '/forbidden') return json(response, 403, { message: '没有操作权限' })
+    if (path === '/password-required') {
+      received.push(request.method ?? '')
+      return json(response, 403, {
+        code: 40301,
+        message: '请先修改初始密码',
+        requestId: 'guard-id',
+      })
+    }
     if (path === '/identity') {
       const auth = request.headers.authorization
       if (!auth) return success(response, 'anonymous')
@@ -334,6 +342,21 @@ describe('公共 HTTP 请求契约', () => {
     expect(writeFailureCount).toBe(1)
     expect(refresh.mock.calls.length).toBe(0)
     await expect(client.get('/identity')).resolves.toBe('first')
+  })
+
+  it('待改密的 40301 保留登录和业务码，不续期也不重发读写请求', async () => {
+    startSession({ ...firstLogin, hasChangedInitialPassword: false })
+    const session = getSession()
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue(secondLogin)
+    const error = { status: 403, code: 40301 }
+    await expect(client.get('/password-required')).rejects.toMatchObject(error)
+    await expect(
+      client.post('/password-required', {}, { retryOnGuardRejection: true }),
+    ).rejects.toMatchObject(error)
+    expect(received).toEqual(['GET', 'POST'])
+    expect(refresh).not.toHaveBeenCalled()
+    expect(getSession() === session).toBe(true)
+    expect(session?.hasChangedInitialPassword).toBe(false)
   })
 
   it('登录接口的 401 和其他接口的 403、503 或断网都不会结束当前登录', async () => {
