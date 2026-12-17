@@ -1,0 +1,14 @@
+apps/api/src/modules/auth/dto/refresh.dto.ts
+  h_67f487dacd1d7d 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "86762128afeaef14482d65562acb8f0bade2e2a6",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
