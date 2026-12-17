@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Button, Flex, Layout, Menu, Typography, theme } from 'antd'
 import { Link, Outlet, useMatch } from 'react-router'
-import { getSession } from '@/auth/session.ts'
+import { logout } from '@/auth/session.ts'
 import { createReportFilters } from '@/features/expense-reports/list-filters.ts'
 import ApiStatus from '@/layouts/ApiStatus.tsx'
 import { createQueryClient } from '@/query-client.ts'
@@ -43,7 +43,7 @@ export default function AppLayout() {
         </Typography.Title>
         <Flex align="center" gap="small">
           <ApiStatus />
-          <Button type="text" onClick={() => getSession()?.end('logout')}>
+          <Button type="text" onClick={() => void logout()}>
             退出登录
           </Button>
         </Flex>
