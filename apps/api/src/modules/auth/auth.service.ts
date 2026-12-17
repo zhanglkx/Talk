@@ -1,10 +1,15 @@
 import { createHash, randomUUIDv7 } from 'node:crypto'
-import { Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JsonWebTokenError, JwtService } from '@nestjs/jwt'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { IsNull, MoreThan, type DataSource, type EntityManager } from 'typeorm'
-import { verifyPassword } from '@/common/security/password-hash.js'
+import { hashPassword, verifyPassword } from '@/common/security/password-hash.js'
 import type { validateEnvironment } from '@/config/environment.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { refreshClaimsSchema } from '@/modules/auth/dto/refresh.dto.js'
@@ -65,19 +70,25 @@ export class AuthService {
         throw new UnauthorizedException('账号或密码错误')
       }
 
-      // 只有登录才新建会话。后续每次轮换都沿用这个 ID 和 30 天的截止时间。
-      // Issued At 的缩写，表示 Token 的签发时间。
-      const iat = Math.floor(Date.now() / 1000)
-      const session = {
-        id: randomUUIDv7(),
-        employeeId: user.id,
-        expiresAt: new Date((iat + SESSION_SECONDS) * 1000),
-      }
-      // 在数据库中记录用户的这一次登录，方便后续管理这次登录的有效期、Token 刷新和退出登录。
-      // 假设张三分别在电脑和手机上登录。张三在电脑上退出登录时，只需要撤销 S001，手机上的 S002 仍然可以正常续期。
-      await manager.getRepository(AuthSessionEntity).insert(session)
-      return this.issueTokens(manager, session, iat, user.hasChangedInitialPassword)
+      return this.createSessionAndIssueTokens(manager, user.id, user.hasChangedInitialPassword)
     })
+  }
+
+  // 登录和首次改密都创建独立的 30 天会话。续期沿用原会话的截止时间。
+  private async createSessionAndIssueTokens(
+    manager: EntityManager,
+    employeeId: string,
+    hasChangedInitialPassword: boolean,
+  ) {
+    // iat（Issued At，签发时间）按秒计算，与两份凭证使用同一时间基准。
+    const iat = Math.floor(Date.now() / 1000)
+    const session = {
+      id: randomUUIDv7(),
+      employeeId,
+      expiresAt: new Date((iat + SESSION_SECONDS) * 1000),
+    }
+    await manager.getRepository(AuthSessionEntity).insert(session)
+    return this.issueTokens(manager, session, iat, hasChangedInitialPassword)
   }
 
   /**
@@ -171,7 +182,7 @@ export class AuthService {
   }
 
   /**
-   * 登录和续期共用的签发逻辑。两份凭证最晚在会话到期时失效。
+   * 登录、首次改密和续期共用的签发逻辑。两份凭证最晚在会话到期时失效。
    * 将新刷新凭证的哈希写入数据库后，调用方才能提交本次事务。
    *
    * @param manager 调用方当前事务的实体管理器，用于保存新凭证记录。
@@ -249,6 +260,57 @@ export class AuthService {
       if (!session || session.revokedAt || session.expiresAt <= now) return
 
       await sessions.update({ id: session.id }, { revokedAt: now })
+    })
+  }
+
+  /** 首次改密成功后，全部旧会话失效，发起改密的设备获得新会话。 */
+  async changePassword(
+    sessionId: string,
+    employeeId: string,
+    oldPassword: string,
+    newPassword: string,
+  ) {
+    return this.datasource.transaction(async (manager) => {
+      const employees = manager.getRepository(EmployeeEntity)
+      const sessions = manager.getRepository(AuthSessionEntity)
+
+      // 先锁员工，让多设备改密和使用旧密码的登录按顺序执行。
+      const employee = await employees.findOne({
+        where: { id: employeeId },
+        select: { enabled: true, passwordHash: true, hasChangedInitialPassword: true },
+        lock: { mode: 'pessimistic_write' },
+      })
+      if (!employee?.enabled) throw new UnauthorizedException('请重新登录')
+
+      // 只锁本人发起请求的会话。等锁期间可能已退出或在另一台设备完成改密。
+      const session = await sessions.findOne({
+        where: { id: sessionId, employeeId },
+        select: { expiresAt: true, revokedAt: true },
+        lock: { mode: 'pessimistic_write' },
+      })
+      if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+        throw new UnauthorizedException('请重新登录')
+      }
+
+      if (employee.hasChangedInitialPassword) {
+        throw new ConflictException('已经完成首次改密')
+      }
+
+      if (!(await verifyPassword(employee.passwordHash, oldPassword))) {
+        throw new BadRequestException({
+          message: '原密码错误',
+          fieldErrors: [{ path: ['oldPassword'], message: '原密码错误' }],
+        })
+      }
+
+      await employees.update(employeeId, {
+        passwordHash: await hashPassword(newPassword),
+        hasChangedInitialPassword: true,
+      })
+
+      // 先撤销再新建，避免把新会话一起撤销。签发或写入失败时整个事务回滚。
+      await sessions.update({ employeeId, revokedAt: IsNull() }, { revokedAt: new Date() })
+      return this.createSessionAndIssueTokens(manager, employeeId, true)
     })
   }
 }
