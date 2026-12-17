@@ -1,0 +1,21 @@
+apps/api/test/organization.integration-spec.ts
+  s_63fbd788b54724::t_2fb7c59c3a7ab2 276-285
+  s_63fbd788b54724::t_e3130084d8620f 151,157
+  s_63fbd788b54724::t_c7efbc67fb9fd9 126,146,167,176,193-194,249,256-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "2b2b61ef87a4abbc5de59687c92b4c06675bc559",
+  "prompts": {},
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
