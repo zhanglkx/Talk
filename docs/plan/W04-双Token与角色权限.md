@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。[S4.3 修改初始密码](#s43-修改初始密码)已通过[当前会话传递](#s43-当前会话检查)和[密码输入校验](#s43-密码输入检查)，下一步是[改密事务](#首次改密的事务与行锁)。
+作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。[S4.3 修改初始密码](#s43-修改初始密码)已通过[当前会话传递](#s43-当前会话检查)和[密码输入校验](#s43-密码输入检查)。当前进行第 3 步，[加锁顺序已验证，锁内校验待修复](#s43-改密加锁与校验)。
 
 ## 目标与验收
 
@@ -729,3 +729,31 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 - 扩充[边界测试](../../apps/api/test/unit/change-password.dto.spec.ts#L16)后，修改前有 5 项失败。补齐校验后复跑上述 Vitest 命令，改密单测 25/25、全部 API 单测 175/175 通过。含表情符号的 7、8、32、33 位输入按预期处理。中文标点和表情符号可充当特殊字符，空格和汉字不可替代。
 - API 的 `tsc --noEmit -p tsconfig.json`、`oxlint --type-aware src/ test/`、`nest build`、相关文件 Prettier 和 `git diff --check` 通过。下一步在改密事务内核实原密码。实际接口、事务回滚和并发场景尚未验证。
+
+### S4.3 改密加锁与校验
+
+2026-12-17 **第 3 步首次评审未通过。** [改密方法](../../apps/api/src/modules/auth/auth.service.ts#L255)在同一事务中先锁员工，再锁当前会话。[并发用例](../../apps/api/test/auth-service.integration-spec.ts#L585)先让另一个连接持有会话共享锁。数据库确认改密正在等锁，此时模拟登录尝试共享锁定员工，立即收到锁冲突。加锁顺序符合设计。
+
+| [服务层用例](../../apps/api/test/auth-service.integration-spec.ts#L475) | 本次实测 | 期望 |
+| --- | --- | --- |
+| 有效会话、待改密、原密码正确 | 401 | 允许改密 |
+| 有效会话、原密码错误 | 401，密码和会话保持不变 | 400，原密码错误 |
+| 有效会话、已完成首次改密 | 401 | 409，已经完成首次改密 |
+| 会话已过期 | 返回 401 前仍执行了两次密码处理 | 在处理密码前返回 401 |
+
+- [会话检查](../../apps/api/src/modules/auth/auth.service.ts#L271)把未过期的会话拒绝了。应复核会话归属、到期时间和非空撤销时间，再判断员工的首次改密状态。其他员工的会话和已撤销的会话虽然也返回了 401，但均被到期判断提前拒绝，修正后须复验这两条路径。
+- [原密码校验](../../apps/api/src/modules/auth/auth.service.ts#L287)应沿用[登录的验证方式](../../apps/api/src/modules/auth/auth.service.ts#L63)。[哈希单测](../../apps/api/test/unit/password-hash.spec.ts)验证同一密码重复计算的哈希不同。另从[写入逻辑](../../apps/api/src/modules/auth/auth.service.ts#L300)看到新增员工、未撤销旧会话、新会话缺归属且立即到期等问题。当前有效请求在校验阶段已失败，尚未实测成功写入、换发和回滚。
+- 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 175/175 通过。追加 `--config ./vitest.config.integration.ts` 在本机 `expense_test` 运行，集成 134/138 通过。新增改密用例 7/11 通过，失败均为上表四项。类型检查、Lint、构建、相关文件 Prettier 和 `git diff --check` 通过。本次未修改后端业务代码。
+
+2026-12-17 **第 3 步校验复核未通过。** [到期和撤销检查](../../apps/api/src/modules/auth/auth.service.ts#L277)已修复。[等锁测试](../../apps/api/test/auth-service.integration-spec.ts#L585)用真实连接阻塞改密，再把应用时间推进到会话到期时刻。拿到锁后优先返回 401，符合预期。员工不存在或停用、会话不存在、过期或已撤销时，均在处理密码前返回 401。
+
+- [原密码核对](../../apps/api/src/modules/auth/auth.service.ts#L289)使用了本次输入新生成的哈希。用项目密码工具实测，错误输入与自身生成的哈希验证通过，与员工原有哈希验证失败。应使用锁内查询的员工密码哈希，原密码错误返回 400，校验通过再生成新密码哈希。
+- [锁内查询](../../apps/api/src/modules/auth/auth.service.ts#L265)已选取会话归属和改密状态，仍缺两个判断。会话不属于当前员工应返回 401，有效会话重复首次改密应返回 409。
+- 复跑上述单测命令，175/175 通过。集成命令追加 `--reporter=verbose`，本机 `expense_test` 集成 134/139 通过，改密 7/12 通过。正常请求、原密码错误（直接请求和等锁两种）、已改密和会话归属不符均进入[新增员工操作](../../apps/api/src/modules/auth/auth.service.ts#L301)，触发非空约束错误 `23502`。后续会话创建和签发尚未执行。类型检查、构建、相关文件 Prettier 和 `git diff --check` 通过。Lint 提示查出的 `passwordHash` 未使用。仅补充测试和记录，未修改业务代码。
+
+2026-12-17 **第 3 步校验再次复核未通过。** [会话归属](../../apps/api/src/modules/auth/auth.service.ts#L283)已核对，[原密码验证](../../apps/api/src/modules/auth/auth.service.ts#L293)已使用员工表中的密码哈希。仍有两项需要修正。
+
+- [首次改密状态](../../apps/api/src/modules/auth/auth.service.ts#L285)写进了 401 条件，所有待改密员工都被提前拒绝。身份和会话有效时，已改密应单独返回 409，待改密才能继续验证原密码。[重复改密测试](../../apps/api/test/auth-service.integration-spec.ts#L541)中，原密码正确时执行到新增员工并触发非空约束错误 `23502`，原密码错误时返回 401。两种情况都应在验证原密码前结束。
+- [原密码不匹配](../../apps/api/src/modules/auth/auth.service.ts#L295)应返回 400「原密码错误」。建议通过验证后再计算新密码哈希。当前有效会话下的正常改密和原密码错误（直接请求、等待会话锁两种）均因待改密状态返回 401，成功写入和换发尚未通过验证。
+
+在 `apps/api` 复跑上述单测和本机 `expense_test` 集成命令。单测 175/175 通过，集成 135/140 通过，其中改密 8/13 通过。上轮 5 个失败用例中的会话归属用例已通过，本次新增重复改密且原密码错误的用例失败。类型检查、Lint、构建、相关文件 Prettier 和 `git diff --check` 通过。本次仅更新测试和记录。
