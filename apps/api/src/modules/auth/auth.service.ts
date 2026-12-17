@@ -215,4 +215,33 @@ export class AuthService {
 
     return { accessToken, refreshToken, refreshTokenExpiresAt }
   }
+
+  /**
+   * 只撤销这一次登录。即使刷新抢先换了新凭证，旧凭证仍能找到同一条会话。
+   * @param refreshToken 浏览器通过 refresh_token Cookie 提交的完整凭证。
+   */
+  async logout(refreshToken: string): Promise<void> {
+    const tokenHash = hashRefreshToken(refreshToken)
+
+    await this.datasource.transaction(async (manager) => {
+      // 退出只用哈希定位会话，不要求凭证仍能续期。找不到记录时不能撤销其他会话。
+      const token = await manager.getRepository(RefreshTokenEntity).findOne({
+        where: { tokenHash },
+        select: { sessionId: true },
+      })
+      if (!token) return
+
+      // 与刷新锁住同一行，等拿到锁再判断是否需要撤销。
+      const sessions = manager.getRepository(AuthSessionEntity)
+      const session = await sessions.findOne({
+        where: { id: token.sessionId },
+        select: { id: true, expiresAt: true, revokedAt: true },
+        lock: { mode: 'pessimistic_write' },
+      })
+      const now = new Date()
+      if (!session || session.revokedAt || session.expiresAt <= now) return
+
+      await sessions.update({ id: session.id }, { revokedAt: now })
+    })
+  }
 }

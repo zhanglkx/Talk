@@ -14,7 +14,7 @@ import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 
-describe('登录与刷新服务（PostgreSQL）', () => {
+describe('登录、刷新与退出服务（PostgreSQL）', () => {
   // 服务会自己开启事务，连接池里的每个连接都要指向同一个隔离空间。
   const schema = `w03_auth_${randomUUIDv7().replaceAll('-', '')}`
   const db = new DataSource({
@@ -131,7 +131,7 @@ describe('登录与刷新服务（PostgreSQL）', () => {
     return Promise.all([db.manager.count(AuthSessionEntity), db.manager.count(RefreshTokenEntity)])
   }
 
-  describe('刷新凭证轮换', () => {
+  describe('刷新凭证轮换与退出', () => {
     async function loginForRefresh() {
       const { refreshToken } = await service.login(activeUid, password)
       const tokenHash = createHash('sha256').update(refreshToken).digest('hex')
@@ -149,6 +149,84 @@ describe('登录与刷新服务（PostgreSQL）', () => {
         throw error
       }
     }
+
+    it('重复退出只撤销本次登录，保留凭证记录和同一员工的其他会话', async () => {
+      const computer = await loginForRefresh()
+      const phone = await loginForRefresh()
+      const sessions = db.getRepository(AuthSessionEntity)
+      const before = await countRecords()
+      await service.logout(computer.refreshToken)
+      const revoked = await sessions.findOneByOrFail({ id: computer.sessionId })
+      expect(revoked.revokedAt).toBeInstanceOf(Date)
+      await service.logout(computer.refreshToken)
+      expect(await sessions.findOneByOrFail({ id: computer.sessionId })).toEqual(revoked)
+      expect(await countRecords()).toEqual(before)
+      expect(await refreshStatus(computer.refreshToken)).toBe(401)
+      expect(await refreshStatus(phone.refreshToken)).toBe(200)
+    })
+
+    it('无法匹配的 Cookie 和已到期的会话都允许退出，不影响有效会话', async () => {
+      const active = await loginForRefresh()
+      const expired = await loginForRefresh()
+      await db.manager.update(AuthSessionEntity, expired.sessionId, { expiresAt: new Date(0) })
+      await service.logout(randomUUIDv7())
+      await service.logout(expired.refreshToken)
+      const row = await db.manager.findOneByOrFail(AuthSessionEntity, { id: expired.sessionId })
+      expect(row.revokedAt).toBeNull()
+      expect(await refreshStatus(active.refreshToken)).toBe(200)
+    })
+
+    it('先刷新后退出，即使旧凭证已用且过期，也能撤销新凭证所在的会话', async () => {
+      const { refreshToken, tokenHash, sessionId } = await loginForRefresh()
+      const next = await service.refreshToken(refreshToken)
+      const old = await db.manager.findOneByOrFail(RefreshTokenEntity, { tokenHash })
+      // 模拟轮换后旧 JWT 已到期，新凭证仍然有效。
+      const expired = await jwt.signAsync(
+        { sub: activeId, sessionId, jti: old.id, type: 'refresh' },
+        { secret: refreshSecret, expiresIn: -60 },
+      )
+      await db.manager.update(RefreshTokenEntity, old.id, {
+        tokenHash: createHash('sha256').update(expired).digest('hex'),
+        expiresAt: new Date(Date.now() - 60_000),
+      })
+      await service.logout(expired)
+      expect(await refreshStatus(next.refreshToken)).toBe(401)
+    })
+
+    it('刷新和退出同时发生，无论谁先拿到锁，退出后都不能继续续期', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      const [refresh, logout] = await Promise.allSettled([
+        service.refreshToken(refreshToken),
+        service.logout(refreshToken),
+      ])
+      expect(logout.status).toBe('fulfilled')
+      const row = await db.manager.findOneByOrFail(AuthSessionEntity, { id: sessionId })
+      expect(row.revokedAt).toBeInstanceOf(Date)
+      if (refresh.status === 'fulfilled') {
+        expect(await refreshStatus(refresh.value.refreshToken)).toBe(401)
+      } else {
+        expect(refresh.reason).toMatchObject({ status: 401 })
+      }
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
+
+    it('撤销写入失败时保留原会话，仍能用原凭证重试退出', async () => {
+      const { refreshToken, sessionId } = await loginForRefresh()
+      await db.query(
+        'ALTER TABLE auth_sessions ADD CONSTRAINT test_logout CHECK (revoked_at IS NULL) NOT VALID',
+      )
+      try {
+        await expect(service.logout(refreshToken)).rejects.toMatchObject({
+          driverError: { code: '23514', constraint: 'test_logout' },
+        })
+      } finally {
+        await db.query('ALTER TABLE auth_sessions DROP CONSTRAINT test_logout')
+      }
+      const row = await db.manager.findOneByOrFail(AuthSessionEntity, { id: sessionId })
+      expect(row.revokedAt).toBeNull()
+      await service.logout(refreshToken)
+      expect(await refreshStatus(refreshToken)).toBe(401)
+    })
 
     it('沿用原会话，保存新凭证，旧凭证用过后失效', async () => {
       const { refreshToken, tokenHash, sessionId } = await loginForRefresh()
