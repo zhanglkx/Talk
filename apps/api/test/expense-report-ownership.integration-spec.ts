@@ -12,6 +12,7 @@ import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
+import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
@@ -98,6 +99,7 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
       await prepareLegacyDraft(runner)
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
       await new CreateAuthSessionsAndRefreshTokens1797391945077().up(runner)
+      await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       await seedDepartments(manager.getRepository(DepartmentEntity))
       await seedEmployees(manager.getRepository(EmployeeEntity), password)
     })

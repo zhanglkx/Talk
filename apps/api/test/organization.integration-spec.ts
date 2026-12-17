@@ -7,6 +7,7 @@ import { CreateExpenseTypes1793351626145 } from '@/database/migrations/179335162
 import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
@@ -103,6 +104,46 @@ describe('员工与部门（PostgreSQL）', () => {
     })
   })
 
+  it('首次改密列升级、回滚和再次升级均保留原有 50 人的密码哈希', async () => {
+    await useIsolatedSchema()
+    await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+    // 旧表没有改密列。为每个员工生成不同的占位哈希，按原始 ID 核对。
+    await runner.query(
+      `INSERT INTO employees (id, uid, password_hash, user_name, department_id)
+       SELECT gen_random_uuid(), 'test-' || n, 'hash-' || n, '测试员工' || n, $1
+       FROM generate_series(1, 50) AS n`,
+      [await createDepartment()],
+    )
+    await runner.query(
+      'CREATE TEMP TABLE previous_employees ON COMMIT DROP AS SELECT id, password_hash FROM employees',
+    )
+
+    const migration = new AddEmployeeInitialPasswordStatus1797498204967()
+    for (const step of ['up', 'down', 'up'] as const) {
+      await migration[step](runner)
+      const columns = await runner.query(`
+        SELECT data_type, is_nullable, column_default FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'employees'
+          AND column_name = 'has_changed_initial_password'
+      `)
+      expect(columns).toEqual(
+        step === 'up' ? [{ data_type: 'boolean', is_nullable: 'NO', column_default: 'false' }] : [],
+      )
+      const employees = await runner.query(`
+        SELECT count(*)::int AS total, count(*) FILTER (
+          WHERE e.password_hash = p.password_hash
+        )::int AS unchanged
+        FROM employees e FULL JOIN previous_employees p USING (id)
+      `)
+      expect(employees).toEqual([{ total: 50, unchanged: 50 }])
+      if (step === 'up') {
+        expect(
+          await runner.manager.countBy(EmployeeEntity, { hasChangedInitialPassword: false }),
+        ).toBe(50)
+      }
+    }
+  })
+
   // 逐一生成并验证整批员工的 Argon2 哈希，为较慢的测试机留出时间。
   describe('初始化演示员工', { timeout: 30_000 }, () => {
     let repository: Repository<EmployeeEntity>
@@ -111,6 +152,7 @@ describe('员工与部门（PostgreSQL）', () => {
     beforeEach(async () => {
       await useIsolatedSchema()
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       await seedDepartments(runner.manager.getRepository(DepartmentEntity))
       repository = runner.manager.getRepository(EmployeeEntity)
     })
@@ -148,20 +190,27 @@ describe('员工与部门（PostgreSQL）', () => {
       }
     })
 
-    it('50 人全部匹配时重跑，保留改名、停用和已改密状态', async () => {
+    it('50 人全部匹配时重跑，保留姓名、启用状态、密码哈希和改密状态', async () => {
       const existing = Object.values(demoEmployees).map(({ id, uid, departmentId }) => ({
         ...employee(departmentId),
         id,
         uid,
+        passwordHash: `test-hash-${id}`,
         enabled: false,
         hasChangedInitialPassword: id === first.id,
       }))
       await repository.insert(existing)
-      const before = await repository.find({ order: { id: 'ASC' } })
 
       await seedEmployees(repository, randomBytes(24).toString('base64url'))
 
-      expect(await repository.find({ order: { id: 'ASC' } })).toEqual(before)
+      const saved = await readEmployeesWithHashes()
+      expect(saved).toHaveLength(50)
+      const byId = new Map(saved.map((row) => [row.id, row]))
+      for (const { passwordHash, ...original } of existing) {
+        const row = byId.get(original.id)
+        expect(row?.passwordHash === passwordHash).toBe(true)
+        expect(row).toMatchObject(original)
+      }
     })
 
     it('从两人补齐到 50 人，保留已有密码和改密状态，新增员工均待改密', async () => {

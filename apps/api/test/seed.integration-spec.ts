@@ -2,6 +2,7 @@ import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { DataSource, type DataSourceOptions } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
@@ -30,6 +31,7 @@ describe('部门与员工整批初始化（PostgreSQL）', () => {
       created = true
       expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+      await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
     } finally {
       await runner.release()
     }

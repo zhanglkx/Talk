@@ -46,15 +46,19 @@ describe('登录会话和刷新凭证（PostgreSQL）', () => {
     await app?.close()
   })
 
-  async function createEmployee() {
+  async function createDepartment() {
     const departmentId = randomUUIDv7()
     await runner.manager.insert(DepartmentEntity, {
       id: departmentId,
       name: `测试部-${departmentId}`,
     })
+    return departmentId
+  }
+
+  async function createEmployee() {
     await runner.manager.insert(EmployeeEntity, {
       id: employeeId,
-      departmentId,
+      departmentId: await createDepartment(),
       uid: randomUUIDv7(),
       userName: '测试员工',
       passwordHash: 'test-hash',
@@ -68,7 +72,12 @@ describe('登录会话和刷新凭证（PostgreSQL）', () => {
     await runner.query(`SET LOCAL search_path TO "${schema}"`)
     expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
     await new CreateDepartmentsAndEmployees1797058223246().up(runner)
-    await createEmployee()
+    // 回放会话迁移时员工表仍是 W03 版本，不能用包含后续新增列的实体写入。
+    await runner.query(
+      `INSERT INTO employees (id, uid, password_hash, user_name, department_id)
+       VALUES ($1, $2, 'test-hash', '测试员工', $3)`,
+      [employeeId, randomUUIDv7(), await createDepartment()],
+    )
     const migration = new CreateAuthSessionsAndRefreshTokens1797391945077()
     for (const step of ['up', 'down', 'up'] as const) {
       await migration[step](runner)

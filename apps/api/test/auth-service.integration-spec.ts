@@ -8,6 +8,7 @@ import { readJwtConfig } from '@/config/environment.js'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
+import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
@@ -45,6 +46,7 @@ describe('登录、刷新与退出服务（PostgreSQL）', () => {
       expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
       await new CreateAuthSessionsAndRefreshTokens1797391945077().up(runner)
+      await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       const departmentId = randomUUIDv7()
       await runner.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
       for (const uid of [activeUid, disabledUid]) {
