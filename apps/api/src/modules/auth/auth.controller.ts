@@ -11,13 +11,13 @@ import {
   UnauthorizedException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common'
-import type { Request, Response } from 'express'
-import { LoginDocs, RefreshDocs } from '@/modules/auth/auth.openapi.js'
+import type { CookieOptions, Request, Response } from 'express'
+import { LoginDocs, LogoutDocs, RefreshDocs } from '@/modules/auth/auth.openapi.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
 import { loginSchema, type LoginDto } from '@/modules/auth/dto/login.dto.js'
 import { Public } from '@/modules/auth/public.decorator.js'
 
-// 登录和续期都会覆盖 Cookie。按浏览器访问的地址校验来源，代理需要保留原始 Host。
+// 登录、续期和退出都会改写 Cookie。按浏览器访问的地址校验来源，代理需要保留原始 Host。
 function checkOrigin(request: Request) {
   const origin = request.get('origin')
   const protocol = process.env.NODE_ENV === 'production' ? 'https' : request.protocol
@@ -26,15 +26,25 @@ function checkOrigin(request: Request) {
   }
 }
 
-// 只在事务提交后设置 Cookie。页面脚本读不到刷新凭证，查询报销单时也不会携带它。
-function setRefreshCookie(response: Response, token: string, expires: Date) {
-  response.cookie('refresh_token', token, {
+// 写入和清除必须使用相同的名称、域和路径，否则浏览器会保留原 Cookie。
+const refreshCookieName = 'refresh_token'
+
+function refreshCookieOptions(): CookieOptions {
+  return {
     httpOnly: true,
     sameSite: 'strict',
     secure: process.env.NODE_ENV === 'production',
     path: '/api/v1/auth',
-    expires,
-  })
+  }
+}
+
+function clearRefreshCookie(response: Response) {
+  response.cookie(refreshCookieName, '', { ...refreshCookieOptions(), maxAge: 0 })
+}
+
+// 只在事务提交后设置 Cookie。页面脚本读不到刷新凭证，查询报销单时也不会携带它。
+function setRefreshCookie(response: Response, token: string, expires: Date) {
+  response.cookie(refreshCookieName, token, { ...refreshCookieOptions(), expires })
 }
 
 @Controller('auth')
@@ -69,7 +79,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @RefreshDocs()
   async refreshToken(
-    @Cookies('refresh_token') oldRefreshToken: string | undefined,
+    @Cookies(refreshCookieName) oldRefreshToken: string | undefined,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
@@ -80,5 +90,22 @@ export class AuthController {
       await this.authService.refreshToken(oldRefreshToken)
     setRefreshCookie(response, refreshToken, refreshTokenExpiresAt)
     return accessToken
+  }
+
+  @Post('logout')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @LogoutDocs()
+  async logout(
+    @Cookies(refreshCookieName) refreshToken: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    checkOrigin(request)
+    if (refreshToken) await this.authService.logout(refreshToken)
+
+    // 事务失败时保留 Cookie，浏览器下次还能用它重试退出。
+    clearRefreshCookie(response)
+    return null
   }
 }

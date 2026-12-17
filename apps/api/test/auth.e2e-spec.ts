@@ -15,7 +15,7 @@ import { AuthModule } from '@/modules/auth/auth.module.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
-describe('登录与刷新接口', () => {
+describe('登录、刷新与退出接口', () => {
   const path = '/api/v1/auth/login'
   const jwtConfig = {
     secret: randomBytes(32).toString('hex'),
@@ -188,6 +188,95 @@ describe('登录与刷新接口', () => {
         tokenInBody: response.text.includes(next.refreshToken),
         setCookie: Object.hasOwn(response.headers, 'set-cookie'),
       }).toEqual({ status: 401, tokenInBody: false, setCookie: false })
+    })
+  })
+
+  describe('POST /api/v1/auth/logout', () => {
+    const logoutPath = '/api/v1/auth/logout'
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+    })
+
+    it('只用 Cookie 退出，按登录时的范围清除 Cookie，返回符合契约的 null', async () => {
+      const server = app.getHttpServer()
+      const token = randomBytes(24).toString('base64url')
+      const logout = vi.spyOn(app.get(AuthService), 'logout').mockResolvedValue(undefined)
+      vi.stubEnv('NODE_ENV', 'production')
+      const response = await request(server)
+        .post(logoutPath)
+        .set('Host', 'app.example.test')
+        .set('Origin', 'https://app.example.test')
+        .set('Cookie', `theme=light; refresh_token=${token}`)
+        .expect(200)
+
+      expect(logout.mock.calls.length).toBe(1)
+      expect(logout.mock.calls[0][0] === token).toBe(true)
+      expect(response.body.data).toBeNull()
+      expect(response.body.requestId).toBe(response.get('X-Request-Id'))
+      const cookies: unknown = response.headers['set-cookie']
+      if (!Array.isArray(cookies) || typeof cookies[0] !== 'string')
+        throw new Error('未清除 Cookie')
+      const [pair, ...attributes] = cookies[0].split('; ')
+      expect(pair === 'refresh_token=').toBe(true)
+      expect(attributes).toEqual(
+        expect.arrayContaining([
+          'Max-Age=0',
+          'Path=/api/v1/auth',
+          'HttpOnly',
+          'SameSite=Strict',
+          'Secure',
+        ]),
+      )
+      expect(attributes.some((attr: string) => attr.startsWith('Domain='))).toBe(false)
+
+      const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+      const operation = document.paths[logoutPath].post
+      expect(operation.requestBody).toBeUndefined()
+      expect(operation.security).toEqual([{ refreshToken: [] }, {}])
+      const responses = operation.responses
+      expect(responses['200'].headers['Set-Cookie'].required).toBe(true)
+      for (const status of [403, 500]) {
+        expect(responses[status]).toHaveProperty(['content', 'application/json', 'schema'])
+      }
+      const contract = jsonBodyContract(responses['200'].content['application/json'].schema)
+      expect(contract.safeParse(response.body).success).toBe(true)
+      expect(contract.safeParse({ ...response.body, data: 'unexpected' }).success).toBe(false)
+    })
+
+    it('没有 Cookie 也清除并返回成功，不用请求体指定的身份撤销会话', async () => {
+      const logout = vi.spyOn(app.get(AuthService), 'logout')
+      const response = await request(app.getHttpServer())
+        .post(logoutPath)
+        .send({ sessionId: randomUUIDv7(), employeeId: first.id, refreshToken: randomUUIDv7() })
+        .expect(200)
+      expect(logout.mock.calls.length).toBe(0)
+      expect(response.body.data).toBeNull()
+      expect(response.headers['set-cookie']?.[0]?.includes('Max-Age=0')).toBe(true)
+    })
+
+    it('跨来源请求不能撤销会话或清除 Cookie', async () => {
+      const logout = vi.spyOn(app.get(AuthService), 'logout')
+      const response = await request(app.getHttpServer())
+        .post(logoutPath)
+        .set('Origin', 'https://other.example.test')
+        .set('Cookie', `refresh_token=${randomUUIDv7()}`)
+        .expect(403)
+      expect(logout.mock.calls.length).toBe(0)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
+    })
+
+    it('撤销失败时返回 500，保留原 Cookie 供重试', async () => {
+      const logout = vi
+        .spyOn(app.get(AuthService), 'logout')
+        .mockRejectedValue(new Error('提交失败'))
+      const response = await request(app.getHttpServer())
+        .post(logoutPath)
+        .set('Cookie', `refresh_token=${randomUUIDv7()}`)
+        .expect(500)
+      expect(logout.mock.calls.length).toBe(1)
+      expect(Object.hasOwn(response.headers, 'set-cookie')).toBe(false)
     })
   })
 

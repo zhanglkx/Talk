@@ -178,6 +178,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/logout': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * 退出当前登录
+     * @description 仅撤销 Cookie 对应的会话。缺少 Cookie、未匹配或已退出时也清除 Cookie 并返回成功。
+     */
+    post: operations['AuthController_logout']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1124,6 +1144,56 @@ export interface operations {
         }
       }
       /** @description 续期失败，未下发刷新凭证 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+    }
+  }
+  AuthController_logout: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description 退出成功，data 为 null。 */
+      200: {
+        headers: {
+          'X-Request-Id': string
+          /** @description 清除 refresh_token，Max-Age=0，Path=/api/v1/auth，生产环境启用 Secure */
+          'Set-Cookie': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @enum {string|null} */
+            data: null
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 请求来源不受信任 */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 退出失败，保留 Cookie 以便重试 */
       500: {
         headers: {
           /** @description 与响应体中的 requestId 相同 */

@@ -1,17 +1,15 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common'
-import { ApiCookieAuth, ApiOkResponse, ApiOperation } from '@nestjs/swagger'
+import { ApiCookieAuth, ApiOkResponse, ApiOperation, type SchemaObject } from '@nestjs/swagger'
 import { ApiErrorResponse } from '@/common/openapi/http-responses.js'
 
-function tokenResponse() {
+function cookieResponse(description: string, cookieDescription: string, data: SchemaObject) {
   const requestId = { type: 'string', format: 'uuid' } as const
   return ApiOkResponse({
-    description: 'data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。',
-    // Set-Cookie 属于响应头。Web 根据下方的响应体生成类型，data 仍然是访问凭证字符串。
+    description,
     headers: {
       'X-Request-Id': { required: true, schema: requestId },
       'Set-Cookie': {
-        description:
-          'refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure',
+        description: cookieDescription,
         required: true,
         schema: { type: 'string' },
       },
@@ -19,9 +17,17 @@ function tokenResponse() {
     schema: {
       type: 'object',
       required: ['data', 'requestId'],
-      properties: { data: { type: 'string', minLength: 1 }, requestId },
+      properties: { data, requestId },
     },
   })
+}
+
+function tokenResponse() {
+  return cookieResponse(
+    'data 为访问凭证。浏览器通过 Cookie 接收刷新凭证。',
+    'refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure',
+    { type: 'string', minLength: 1 },
+  )
 }
 
 export function LoginDocs() {
@@ -49,5 +55,24 @@ export function RefreshDocs() {
     ApiErrorResponse(HttpStatus.UNAUTHORIZED, '刷新凭证或会话无效，请重新登录'),
     ApiErrorResponse(HttpStatus.FORBIDDEN, '请求来源不受信任'),
     ApiErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, '续期失败，未下发刷新凭证'),
+  )
+}
+
+export function LogoutDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: '退出当前登录',
+      description:
+        '仅撤销 Cookie 对应的会话。缺少 Cookie、未匹配或已退出时也清除 Cookie 并返回成功。',
+      security: [{ refreshToken: [] }, {}],
+    }),
+    cookieResponse(
+      '退出成功，data 为 null。',
+      '清除 refresh_token，Max-Age=0，Path=/api/v1/auth，生产环境启用 Secure',
+      // OpenAPI 3.0 没有独立的 null 类型，用枚举限制为唯一允许的值。
+      { type: 'string', nullable: true, enum: [null] },
+    ),
+    ApiErrorResponse(HttpStatus.FORBIDDEN, '请求来源不受信任'),
+    ApiErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, '退出失败，保留 Cookie 以便重试'),
   )
 }
