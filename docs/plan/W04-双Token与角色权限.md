@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[员工实体和演示数据](#s42-员工实体评审)已通过代码评审，下一步新增迁移并验证已有员工。
+[S4.1 首次改密设计](#s41-设计验收)评审通过。当前进行 [S4.2 识别与限制](#s42-识别与限制)。[员工实体和演示数据](#s42-员工实体评审)评审通过，[首次改密状态迁移](#s42-首次改密状态迁移)已在专用库验证通过，下一步接入登录、续期和守卫。
 
 ## 目标与验收
 
@@ -568,10 +568,24 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | `pnpm --filter @xinghe/api typecheck`、`pnpm --filter @xinghe/api lint`、5 个涉及的 TypeScript 文件执行 Prettier 检查 | 通过 |
 | 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache` | 141/141 通过，含新增的[实体列映射](../../apps/api/test/unit/employee-entity.spec.ts)及[演示员工初始状态](../../apps/api/test/unit/seed-data.spec.ts#L31)检查 |
 | 离线加载 TypeORM 实体，模拟重跑 seed | 非空、默认值、列名和类型符合设计。50 人中模拟 1 人已改密，重跑零插入，密码哈希和状态不变。缺 1 人时仅补该人，状态为待改密 |
-| PostgreSQL 集成 | 未验证。新迁移尚未创建，当前进程也未提供 `TEST_DATABASE_URL`。已补[默认值与非空](../../apps/api/test/organization.integration-spec.ts#L249)、[重跑和补齐员工](../../apps/api/test/organization.integration-spec.ts#L151)的断言 |
+| PostgreSQL 集成 | 未验证。新迁移尚未创建，当前进程也未提供 `TEST_DATABASE_URL`。已补[默认值与非空](../../apps/api/test/organization.integration-spec.ts#L298)、[重跑和补齐员工](../../apps/api/test/organization.integration-spec.ts#L193)的断言 |
 
-**迁移时注意。** TypeORM 生成的员工查询和插入已引用新列，旧表缺列时会失败。新迁移就绪后，核对在独立 schema 中手动建旧员工表的[组织](../../apps/api/test/organization.integration-spec.ts#L113)、[初始化](../../apps/api/test/seed.integration-spec.ts#L32)、[会话](../../apps/api/test/auth-session.integration-spec.ts#L70)、[登录服务](../../apps/api/test/auth-service.integration-spec.ts#L46)和[草稿归属](../../apps/api/test/expense-report-ownership.integration-spec.ts#L99)测试。需要读写当前实体的用例要加载新列，历史迁移本身保持不变。
+**迁移时注意。** TypeORM 生成的员工查询和插入已引用新列，旧表缺列时会失败。新迁移就绪后，核对在独立 schema 中手动建旧员工表的[组织](../../apps/api/test/organization.integration-spec.ts#L154)、[初始化](../../apps/api/test/seed.integration-spec.ts#L33)、[会话](../../apps/api/test/auth-session.integration-spec.ts#L74)、[登录服务](../../apps/api/test/auth-service.integration-spec.ts#L47)和[草稿归属](../../apps/api/test/expense-report-ownership.integration-spec.ts#L100)测试。需要读写当前实体的用例要加载新列，历史迁移本身保持不变。
 
 2026-12-17 **提交前复测，S4.2 尚未通过。** `pnpm test` 通过 API 单测 141/141、Web 测试 78/78，`pnpm --filter @xinghe/api run test:e2e` 通过 115/115。API 类型、Lint 和改动源码格式检查通过。
 
 在 `apps/api` 指定测试环境和本机 `expense_test`，运行 `node node_modules/vitest/vitest.mjs run --config ./vitest.config.integration.ts --no-cache --no-fsModuleCache`。117 项中 50 项通过、36 项失败、31 项跳过。上述五套测试使用的员工表缺少 `has_changed_initial_password` 列，登录服务和草稿归属测试在准备数据时中断。尚未新增或执行迁移，已有员工的状态和密码保留情况待迁移后验证。
+
+### S4.2 首次改密状态迁移
+
+2026-12-17 **员工字段和迁移验证通过，S4.2 继续。** 在测试环境指定本机 `expense_test`，运行 `pnpm --filter @xinghe/api run migration:generate src/database/migrations/AddEmployeeInitialPasswordStatus`。生成的[第六条迁移](../../apps/api/src/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.ts)只为员工表新增非空布尔列 `has_changed_initial_password`，默认 `false`。前五条迁移保持不变。
+
+| 检查 | 结果 |
+| --- | --- |
+| [隔离测试](../../apps/api/test/organization.integration-spec.ts#L107)中升级、回滚、再次升级 | 每次均保留 50 名模拟员工的 ID 和密码哈希。回滚会删除改密列，仅在隔离空间测试 |
+| 在 `apps/api` 用 `pnpm run migration:show` 确认仅一条待执行，再运行 `pnpm run migration:run` | 原有 50 人全部待改密，逐人比对 ID 和密码哈希均未变。复查 6/6 已执行，`migration:generate` 加 `--check` 确认实体与表结构一致 |
+| [初始化回归](../../apps/api/test/organization.integration-spec.ts#L193) | 模拟 1 人已改密，重跑 seed 后仍为 50 人，逐人核对密码哈希和改密状态不变。缺人时仅补齐缺少的员工，新人默认待改密，身份部分匹配仍报冲突 |
+| 修正上述五套测试的建表或数据准备步骤，复跑同一集成命令 | 118/118 通过，含新增的迁移用例。旧会话迁移测试按当时的员工表结构写入 |
+| 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，再加 `--config ./vitest.config.e2e.ts` 复测接口 | 单测 141/141、接口测试 115/115 通过。API 构建、类型检查、Lint 和 6 个改动源码文件的 Prettier 检查通过 |
+
+**待实现和验证。** 登录和续期返回最新改密状态，同步 OpenAPI。守卫对待改密员工访问草稿返回 403 和业务码 40301，停用或会话失效返回 401。
