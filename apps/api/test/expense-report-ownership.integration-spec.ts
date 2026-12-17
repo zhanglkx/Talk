@@ -1,5 +1,6 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
+import { JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import request from 'supertest'
@@ -23,6 +24,7 @@ import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.en
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { accessClaims } from './support/http.js'
 
 describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
   const path = '/api/v1/expense-reports'
@@ -196,6 +198,83 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
     const refreshed = await browser.post('/api/v1/auth/refresh').expect(200)
     expect(readAccessToken(refreshed, false) === initial).toBe(false)
   })
+
+  it('待改密员工读写草稿均收到 403 和 40301，未写入草稿，仍可续期和退出', async () => {
+    const browser = request.agent(app.getHttpServer())
+    const loginResponse = await browser
+      .post('/api/v1/auth/login')
+      .send({ uid: demoEmployees.emp203.uid, password })
+      .expect(200)
+    const bearer = `Bearer ${readAccessToken(loginResponse, false)}`
+    const before = await db.manager.count(ExpenseReportEntity)
+    const read = await browser.get(path).set('Authorization', bearer)
+    const write = await browser.post(path).set('Authorization', bearer).send(form('测试交通', 200))
+    expect(await db.manager.count(ExpenseReportEntity)).toBe(before)
+    for (const response of [read, write]) {
+      expect.soft([response.status, response.body.code]).toEqual([403, 40301])
+      expect(response.body.requestId).toBe(response.get('X-Request-Id'))
+      expect(Object.hasOwn(response.body, 'data')).toBe(false)
+    }
+    const renewed = await browser.post('/api/v1/auth/refresh').expect(200)
+    readAccessToken(renewed, false)
+    await browser.post('/api/v1/auth/logout').expect(200)
+  })
+
+  it('退出后原访问凭证仍在有效期内，读取和新建草稿都返回 401', async () => {
+    const browser = request.agent(app.getHttpServer())
+    const loginResponse = await browser
+      .post('/api/v1/auth/login')
+      .send({ uid: demoEmployees.alice.uid, password })
+      .expect(200)
+    const token = readAccessToken(loginResponse, true)
+    const { sessionId } = await app.get(JwtService).verifyAsync<{ sessionId: string }>(token)
+    await browser.post('/api/v1/auth/logout').expect(200)
+    const session = await db.manager.findOneByOrFail(AuthSessionEntity, { id: sessionId })
+    expect(session.revokedAt).toBeInstanceOf(Date)
+
+    const client = request.agent(app.getHttpServer()).set('Authorization', `Bearer ${token}`)
+    const before = await db.manager.count(ExpenseReportEntity)
+    const read = await client.get(path)
+    const write = await client.post(path).send(form('退出后的草稿', 200))
+    // 实现有误时也清理本次写入，避免干扰后续用例。
+    if (write.status === 201) created.push(write.body.data.id)
+    expect.soft([read.status, write.status]).toEqual([401, 401])
+    expect(await db.manager.count(ExpenseReportEntity)).toBe(before)
+  })
+
+  it.each(['会话不存在', '会话过期', '会话属于其他员工', '员工已停用'])(
+    '%s 时，签名和有效期均正确的访问凭证也应返回 401',
+    async (scenario) => {
+      const jwt = app.get(JwtService)
+      const claims = accessClaims(demoEmployees.alice.id)
+      if (scenario !== '会话不存在') {
+        await db.manager.insert(AuthSessionEntity, {
+          id: claims.sessionId,
+          employeeId: scenario === '会话属于其他员工' ? demoEmployees.bob.id : claims.sub,
+          expiresAt: new Date(Date.now() + (scenario === '会话过期' ? -60_000 : 60_000)),
+        })
+      }
+      if (scenario === '员工已停用') {
+        await db.manager.update(EmployeeEntity, claims.sub, { enabled: false })
+      }
+      try {
+        const token = await jwt.signAsync(claims)
+        const response = await request(app.getHttpServer())
+          .get(path)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(401)
+        expect(response.body).toStrictEqual({
+          code: 401,
+          message: '请重新登录',
+          requestId: response.get('X-Request-Id'),
+        })
+      } finally {
+        if (scenario === '员工已停用') {
+          await db.manager.update(EmployeeEntity, claims.sub, { enabled: true })
+        }
+      }
+    },
+  )
 
   it('甲仅凭 Cookie 连续续期后仍只能读取自己的草稿，旧 Cookie 失效', async () => {
     const server = app.getHttpServer()

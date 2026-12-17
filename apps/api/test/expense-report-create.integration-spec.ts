@@ -8,7 +8,7 @@ import { configureApp } from '@/configure-app.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
-import { requestAs } from './support/http.js'
+import { draftApplicants } from './support/applicants.js'
 
 describe('新建草稿事务（PostgreSQL）', () => {
   const path = '/api/v1/expense-reports'
@@ -33,6 +33,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
   const impossibleDate = `${previousMonth.toISOString().slice(0, 7)}-32`
   let app: INestApplication<App> | undefined
   let db: DataSource
+  const applicants = draftApplicants(applicantId)
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
@@ -43,6 +44,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
     configureApp(app)
     await app.init()
     db = app.get(DataSource)
+    await applicants.insert(db)
     // TypeORM 会向插入对象回填数据库默认值，传副本保留响应契约所需的三列。
     await db.manager.insert(
       ExpenseTypeEntity,
@@ -57,6 +59,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
       if (db?.isInitialized) {
         await db.manager.delete(ExpenseReportEntity, { applicantId })
         await db.manager.delete(ExpenseTypeEntity, { id: In(types.map((type) => type.id)) })
+        await applicants.remove(db)
       }
     } finally {
       await app?.close()
@@ -64,7 +67,7 @@ describe('新建草稿事务（PostgreSQL）', () => {
   })
 
   function postDraft(body: object) {
-    return requestAs(app, applicantId).post(path).send(body)
+    return applicants.requestAs(app, applicantId).post(path).send(body)
   }
 
   it('按提交顺序保存两条明细并返回与数据库一致的 201 详情', async () => {

@@ -3,11 +3,17 @@ import { UnauthorizedException } from '@nestjs/common'
 import { ExecutionContextHost } from '@nestjs/core/internal'
 import { JwtService } from '@nestjs/jwt'
 import { Test, type TestingModule } from '@nestjs/testing'
+import { DataSource } from 'typeorm'
 import { AuthGuard } from '@/modules/auth/auth.guard.js'
+import { SkipPasswordCheck } from '@/modules/auth/SkipPasswordCheck.decorator.js'
+import { accessClaims, guardDataSource } from '../support/http.js'
 
 // 模拟没有匿名标记的路由，让守卫能读取控制器和方法上的元数据。
 class ProtectedController {
   list(this: void) {}
+
+  @SkipPasswordCheck()
+  changePassword(this: void) {}
 }
 
 describe('登录守卫', () => {
@@ -17,12 +23,18 @@ describe('登录守卫', () => {
   const sub = randomUUIDv7()
   const access = { sub, type: 'access', sessionId: randomUUIDv7(), jti: randomUUIDv7() }
   const token = signer.sign(access)
+  const db = guardDataSource()
   let moduleRef: TestingModule
   let guard: AuthGuard
 
   beforeAll(async () => {
+    db.registerSession(access)
     moduleRef = await Test.createTestingModule({
-      providers: [AuthGuard, { provide: JwtService, useValue: verifier }],
+      providers: [
+        AuthGuard,
+        { provide: JwtService, useValue: verifier },
+        { provide: DataSource, useValue: db },
+      ],
     }).compile()
     guard = moduleRef.get(AuthGuard)
   })
@@ -32,30 +44,111 @@ describe('登录守卫', () => {
     await moduleRef?.close()
   })
 
-  function createRequest(authorization?: string, distinct?: string[]) {
+  function createRequest(
+    authorization?: string,
+    distinct?: string[],
+    handler = ProtectedController.prototype.list,
+  ) {
     const request = {
       headers: { authorization },
       headersDistinct: { authorization: distinct },
       body: { employeeId: randomUUIDv7() },
       employeeId: undefined as string | undefined,
     }
-    const context = new ExecutionContextHost(
-      [request],
-      ProtectedController,
-      ProtectedController.prototype.list,
-    )
+    const context = new ExecutionContextHost([request], ProtectedController, handler)
     return { request, context }
   }
+
+  it('会话有效但未完成首次改密时，普通业务请求返回 403 和业务码 40301', async () => {
+    const claims = accessClaims(randomUUIDv7())
+    db.registerSession(claims, { hasChangedInitialPassword: false })
+    const { context } = createRequest(`Bearer ${signer.sign(claims)}`)
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      status: 403,
+      response: { code: 40301 },
+    })
+  })
+
+  describe('仅跳过首次改密校验的方法', () => {
+    const handler = ProtectedController.prototype.changePassword
+
+    it('待改密员工可以进入，仍把验签后的员工主键写入请求', async () => {
+      const claims = accessClaims(randomUUIDv7())
+      db.registerSession(claims, { hasChangedInitialPassword: false })
+      const { context, request } = createRequest(
+        `Bearer ${signer.sign(claims)}`,
+        undefined,
+        handler,
+      )
+      expect(await guard.canActivate(context)).toBe(true)
+      expect(request.employeeId).toBe(claims.sub)
+    })
+
+    it('同一员工的电脑会话有效，已退出的手机不能在请求体里借用电脑会话改密', async () => {
+      const desktop = accessClaims(randomUUIDv7())
+      const phone = accessClaims(desktop.sub)
+      db.registerSession(desktop, { hasChangedInitialPassword: false })
+      db.registerSession(phone, { hasChangedInitialPassword: false, revokedAt: new Date() })
+
+      const active = createRequest(`Bearer ${signer.sign(desktop)}`, undefined, handler)
+      const revoked = createRequest(`Bearer ${signer.sign(phone)}`, undefined, handler)
+      Object.assign(revoked.request.body, { employeeId: desktop.sub, sessionId: desktop.sessionId })
+
+      expect(await guard.canActivate(active.context)).toBe(true)
+      await expect(guard.canActivate(revoked.context)).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(revoked.request.employeeId).toBeUndefined()
+    })
+
+    it.each([
+      ['未带访问凭证', undefined],
+      ['访问凭证无效', 'Bearer invalid'],
+      ['会话不存在', `Bearer ${signer.sign(accessClaims(sub))}`],
+    ])('%s 时仍需返回 401', async (_, authorization) => {
+      const { context, request } = createRequest(authorization, undefined, handler)
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(request.employeeId).toBeUndefined()
+    })
+
+    it.each([
+      ['会话已撤销', { revokedAt: new Date() }],
+      ['员工已停用', { enabled: false }],
+    ] as const)('%s 时仍需返回 401', async (_, state) => {
+      const claims = accessClaims(randomUUIDv7())
+      db.registerSession(claims, { ...state, hasChangedInitialPassword: false })
+      const { context, request } = createRequest(
+        `Bearer ${signer.sign(claims)}`,
+        undefined,
+        handler,
+      )
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(request.employeeId).toBeUndefined()
+    })
+  })
+
+  it('会话到期时间恰好等于当前时间时返回 401', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const claims = accessClaims(randomUUIDv7())
+      db.registerSession(claims, { expiresAt: new Date() })
+      const { context, request } = createRequest(`Bearer ${signer.sign(claims)}`)
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException)
+      expect(request.employeeId).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('两名员工同时访问时，只把各自凭证的员工主键写入当前请求', async () => {
     const secondId = randomUUIDv7()
     const first = createRequest(`Bearer ${token}`)
-    const secondToken = signer.sign({
+    const secondAccess = {
       sub: secondId,
       type: 'access',
       sessionId: randomUUIDv7(),
       jti: randomUUIDv7(),
-    })
+    }
+    db.registerSession(secondAccess)
+    const secondToken = signer.sign(secondAccess)
     const second = createRequest(`bearer ${secondToken}`)
     const results = await Promise.all([
       guard.canActivate(first.context),

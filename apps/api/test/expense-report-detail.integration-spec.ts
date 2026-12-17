@@ -7,7 +7,7 @@ import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
-import { requestAs } from './support/http.js'
+import { draftApplicants } from './support/applicants.js'
 
 describe('草稿详情（PostgreSQL）', () => {
   const path = '/api/v1/expense-reports'
@@ -20,6 +20,7 @@ describe('草稿详情（PostgreSQL）', () => {
   const incurredOn = new Date().toISOString().slice(0, 10)
   let app: INestApplication<App> | undefined
   let db: DataSource
+  const applicants = draftApplicants(owner, otherApplicant)
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
@@ -30,6 +31,7 @@ describe('草稿详情（PostgreSQL）', () => {
     configureApp(app)
     await app.init()
     db = app.get(DataSource)
+    await applicants.insert(db)
     await db.manager.insert(
       ExpenseTypeEntity,
       types.map((type) => ({ ...type })),
@@ -41,6 +43,7 @@ describe('草稿详情（PostgreSQL）', () => {
       if (db?.isInitialized) {
         await db.manager.delete(ExpenseReportEntity, { applicantId: In([owner, otherApplicant]) })
         await db.manager.delete(ExpenseTypeEntity, { id: In(types.map((type) => type.id)) })
+        await applicants.remove(db)
       }
     } finally {
       await app?.close()
@@ -48,7 +51,8 @@ describe('草稿详情（PostgreSQL）', () => {
   })
 
   async function createDraft(reason: string) {
-    const response = await requestAs(app, owner)
+    const response = await applicants
+      .requestAs(app, owner)
       .post(path)
       .send({
         reason,
@@ -64,7 +68,7 @@ describe('草稿详情（PostgreSQL）', () => {
   it('申请人读取自己的草稿，返回与新建时一致的详情', async () => {
     const created = await createDraft('详情-本人')
 
-    const response = await requestAs(app, owner).get(`${path}/${created.id}`).expect(200)
+    const response = await applicants.requestAs(app, owner).get(`${path}/${created.id}`).expect(200)
 
     const requestId = response.get('X-Request-Id')
     expect(requestId).toEqual(expect.any(String))
@@ -81,7 +85,10 @@ describe('草稿详情（PostgreSQL）', () => {
     )
 
     try {
-      const response = await requestAs(app, owner).get(`${path}/${created.id}`).expect(200)
+      const response = await applicants
+        .requestAs(app, owner)
+        .get(`${path}/${created.id}`)
+        .expect(200)
 
       expect(response.body.data.items[1].expenseType).toStrictEqual({
         id: types[0].id,
@@ -99,7 +106,7 @@ describe('草稿详情（PostgreSQL）', () => {
   ])('$scenario 返回 404 和 40402，不暴露单据是否存在', async ({ applicant, ownDraft }) => {
     const id = ownDraft ? (await createDraft('详情-越权')).id : randomUUIDv7()
 
-    const response = await requestAs(app, applicant).get(`${path}/${id}`).expect(404)
+    const response = await applicants.requestAs(app, applicant).get(`${path}/${id}`).expect(404)
 
     expect(response.body).toStrictEqual({
       code: 40402,
@@ -109,7 +116,7 @@ describe('草稿详情（PostgreSQL）', () => {
   })
 
   it('路径里的 ID 不是 UUID 时返回 400，不进入查询', async () => {
-    const response = await requestAs(app, owner).get(`${path}/not-a-uuid`).expect(400)
+    const response = await applicants.requestAs(app, owner).get(`${path}/not-a-uuid`).expect(400)
 
     expect(response.body).toMatchObject({ code: 400, requestId: response.get('X-Request-Id') })
   })

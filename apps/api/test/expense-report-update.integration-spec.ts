@@ -8,7 +8,7 @@ import { configureApp } from '@/configure-app.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
-import { requestAs } from './support/http.js'
+import { draftApplicants } from './support/applicants.js'
 
 type DraftItem = {
   id: string
@@ -42,6 +42,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     .slice(0, 10)
   let app: INestApplication<App> | undefined
   let db: DataSource
+  const applicants = draftApplicants(owner, otherApplicant)
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
@@ -52,6 +53,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     configureApp(app)
     await app.init()
     db = app.get(DataSource)
+    await applicants.insert(db)
     await db.manager.insert(
       ExpenseTypeEntity,
       types.map((type) => ({ ...type })),
@@ -65,6 +67,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
       if (db?.isInitialized) {
         await db.manager.delete(ExpenseReportEntity, { applicantId: In([owner, otherApplicant]) })
         await db.manager.delete(ExpenseTypeEntity, { id: In(types.map((type) => type.id)) })
+        await applicants.remove(db)
       }
     } finally {
       await app?.close()
@@ -72,7 +75,8 @@ describe('编辑草稿事务（PostgreSQL）', () => {
   })
 
   async function createDraft(reason: string, items: NewItem[]) {
-    const response = await requestAs(app, owner)
+    const response = await applicants
+      .requestAs(app, owner)
       .post(path)
       .send({ reason, items: items.map((item) => ({ ...item, incurredOn })) })
       .expect(201)
@@ -80,7 +84,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
   }
 
   function postUpdate(id: string, body: object, applicantId = owner) {
-    return requestAs(app, applicantId).post(`${path}/${id}/update`).send(body)
+    return applicants.requestAs(app, applicantId).post(`${path}/${id}/update`).send(body)
   }
 
   // 把详情里的一行还原成编辑请求里的原有行，带上原明细 ID。
@@ -146,7 +150,7 @@ describe('编辑草稿事务（PostgreSQL）', () => {
     )
     expect(await db.manager.countBy(ExpenseReportItemEntity, { id: removed.id })).toBe(0)
 
-    const detail = await requestAs(app, owner).get(`${path}/${draft.id}`).expect(200)
+    const detail = await applicants.requestAs(app, owner).get(`${path}/${draft.id}`).expect(200)
     expect(response.body).toStrictEqual({ data: detail.body.data, requestId })
   })
 

@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
   type CanActivate,
@@ -9,6 +10,10 @@ import { z } from 'zod'
 import { Reflector } from '@nestjs/core'
 import { IS_PUBLIC_KEY } from '@/modules/auth/public.decorator.js'
 import type { AuthRequest } from '@/common/request-context.js'
+import { DataSource } from 'typeorm'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
+import { IS_SKIP_PASSWORD_CHECK } from '@/modules/auth/SkipPasswordCheck.decorator.js'
 
 // 验签后还要检查用途和必填字段。只允许访问凭证进入业务接口，缺少会话标识的旧凭证也会被拒绝。
 const claimsSchema = z.object({
@@ -24,10 +29,15 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly reflector: Reflector,
+    private dataSource: DataSource,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ])
+    const isSkipPasswordCheck = this.reflector.getAllAndOverride<boolean>(IS_SKIP_PASSWORD_CHECK, [
       context.getHandler(),
       context.getClass(),
     ])
@@ -55,7 +65,38 @@ export class AuthGuard implements CanActivate {
     }
 
     const claims = claimsSchema.safeParse(payload)
+
     if (!claims.success) throw new UnauthorizedException('请重新登录')
+
+    const { sub, sessionId } = claims.data
+
+    const employeeData = await this.dataSource.getRepository(EmployeeEntity).findOne({
+      where: { id: sub },
+      select: { hasChangedInitialPassword: true, enabled: true },
+    })
+
+    const sessionData = await this.dataSource.getRepository(AuthSessionEntity).findOne({
+      where: { id: sessionId },
+      select: { expiresAt: true, revokedAt: true, employeeId: true },
+    })
+
+    if (
+      !employeeData ||
+      !employeeData.enabled ||
+      !sessionData ||
+      sessionData.expiresAt <= new Date() ||
+      sessionData.employeeId !== sub ||
+      sessionData.revokedAt
+    ) {
+      throw new UnauthorizedException('请重新登录')
+    }
+
+    if (!employeeData.hasChangedInitialPassword && !isSkipPasswordCheck) {
+      throw new ForbiddenException({
+        code: 40301,
+        message: '请先修改初始密码',
+      })
+    }
 
     request.employeeId = claims.data.sub
     return true

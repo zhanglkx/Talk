@@ -6,7 +6,7 @@ import { DataSource, In } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { configureApp } from '@/configure-app.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
-import { requestAs } from './support/http.js'
+import { draftApplicants } from './support/applicants.js'
 
 describe('草稿列表（PostgreSQL）', () => {
   const owner = randomUUIDv7()
@@ -30,6 +30,7 @@ describe('草稿列表（PostgreSQL）', () => {
   const otherDraft = { ...drafts[0], id: randomUUIDv7(), applicantId: otherApplicant }
   let app: INestApplication<App> | undefined
   let db: DataSource
+  const applicants = draftApplicants(owner, otherApplicant)
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
@@ -40,6 +41,7 @@ describe('草稿列表（PostgreSQL）', () => {
     configureApp(app)
     await app.init()
     db = app.get(DataSource)
+    await applicants.insert(db)
     await db.manager.insert(ExpenseReportEntity, [...drafts, otherDraft])
   })
 
@@ -47,6 +49,7 @@ describe('草稿列表（PostgreSQL）', () => {
     try {
       if (db?.isInitialized) {
         await db.manager.delete(ExpenseReportEntity, { applicantId: In([owner, otherApplicant]) })
+        await applicants.remove(db)
       }
     } finally {
       await app?.close()
@@ -57,7 +60,8 @@ describe('草稿列表（PostgreSQL）', () => {
     query: { page?: number; pageSize?: number; keyword?: string } = {},
     applicantId = owner,
   ) {
-    const response = await requestAs(app, applicantId)
+    const response = await applicants
+      .requestAs(app, applicantId)
       .get('/api/v1/expense-reports')
       .query(query)
       .expect(200)
