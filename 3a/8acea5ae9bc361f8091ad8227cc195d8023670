@@ -1,0 +1,51 @@
+apps/api/test/unit/auth-guard.spec.ts
+  s_63fbd788b54724::t_e4eeb769338a69 78-82,118-122
+  s_63fbd788b54724::t_d10607c2a405ac 87-101
+  s_63fbd788b54724::t_ac6b4669c6edb3 6,26,31,33-37,144,149-151
+  s_63fbd788b54724::t_247c1188cb26ed 62-71
+  s_63fbd788b54724::t_064060092eb40e 8-9,14-16,47-51,58,72-77,83-86,102-117,123-139
+apps/api/test/support/applicants.ts
+  s_63fbd788b54724::t_45193a1721c36e 1-47
+apps/api/src/modules/auth/SkipPasswordCheck.decorator.ts
+  h_67f487dacd1d7d 1-5
+apps/api/src/modules/auth/auth.guard.ts
+  h_67f487dacd1d7d 2,13-16,32,40-43,68,71-100
+apps/api/test/support/http.ts
+  s_63fbd788b54724::t_e4eeb769338a69 46-54
+  s_63fbd788b54724::t_ac6b4669c6edb3 9-14,30,32-33,41-43,58-60,72,88-91
+  s_63fbd788b54724::t_e638e859907ad0 19-29,31,34,37-40
+  s_63fbd788b54724::t_5ad1e1015ff69d 15-18,35-36,44-45,55-57
+  s_63fbd788b54724::t_f8bb8133143e61 80-84
+  s_63fbd788b54724::t_7883fc66d8f21e 75-76,86-87
+apps/api/test/expense-report-list.integration-spec.ts
+  s_63fbd788b54724::t_f8bb8133143e61 9,33,44,52,63-64
+apps/api/test/expense-report-create.integration-spec.ts
+  s_63fbd788b54724::t_f8bb8133143e61 11,36,47,62,70
+apps/api/test/expense-report-ownership.integration-spec.ts
+  s_63fbd788b54724::t_70e7fdb5837df0 3,27,202-277
+apps/api/test/expense-report-detail.integration-spec.ts
+  s_63fbd788b54724::t_f8bb8133143e61 10,23,34,46,54-55,71,88-91,109,119
+apps/api/test/expense-report-update.integration-spec.ts
+  s_63fbd788b54724::t_f8bb8133143e61 11,45,56,70,78-79,87,153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "3a8acea5ae9bc361f8091ad8227cc195d8023670",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_63fbd788b54724": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282af-c75b-7132-ad92-ad70282f490d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
