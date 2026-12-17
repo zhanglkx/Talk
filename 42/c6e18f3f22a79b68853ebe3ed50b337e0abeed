@@ -1,0 +1,36 @@
+apps/web/src/features/expense-types/ExpenseTypeRowActions.tsx
+  s_176d309475912f::t_2d71cfc774704a 17
+apps/web/src/features/expense-types/ExpenseTypeFormModal.tsx
+  s_176d309475912f::t_2d71cfc774704a 51
+apps/web/src/query-client.ts
+  s_176d309475912f::t_541f63ab75db14 15-22
+apps/web/src/features/expense-reports/form-values.ts
+  s_176d309475912f::t_2d71cfc774704a 11-20
+  s_176d309475912f::t_3e50eb099fe4f2 1-6
+apps/web/src/features/expense-types/hooks.ts
+  s_176d309475912f::t_3e50eb099fe4f2 32-35,56-59
+  s_176d309475912f::t_541f63ab75db14 4,31,55
+apps/web/src/features/expense-reports/ExpenseReportForm.tsx
+  s_176d309475912f::t_2d71cfc774704a 6,9,62-63,197
+apps/web/src/features/expense-reports/hooks.ts
+  s_176d309475912f::t_3e50eb099fe4f2 54-55
+  s_176d309475912f::t_541f63ab75db14 14,49,51-52
+apps/web/src/api/http/errors.ts
+  s_176d309475912f::t_dbf4165b39a03a 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "42c6e18f3f22a79b68853ebe3ed50b337e0abeed",
+  "prompts": {},
+  "sessions": {
+    "s_176d309475912f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281f4-121b-7101-9ccb-4e925cb39b47",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
