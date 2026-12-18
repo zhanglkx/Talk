@@ -1,0 +1,53 @@
+apps/web/src/api/index.ts
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 3-8
+apps/web/test/http.spec.ts
+  s_912f4f931def6b::t_2851a5c8cfe04f 355,357
+  s_912f4f931def6b::t_2dea2c793d4d02 7,349-351,354,358-364,370-373,380-381
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 62,352-353,356,365-369,374-379
+apps/web/src/auth/session.ts
+  s_912f4f931def6b::t_eb0ccfcf56f414 8,31-44,48,56-57,99-103,115,129-140,148-158,170,202-205,214,224-228
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 1-7,141-147,159-169
+  s_912f4f931def6b::t_41885f973e7eb4 176,178,189-192,217-218,229
+apps/web/src/query-client.ts
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 17-22
+  s_912f4f931def6b::t_6adf6bc9ea11b1 15
+apps/web/test/session.spec.ts
+  s_912f4f931def6b::t_5e4519c5a611ec 22,27-28,30-31,84-87,94,97-113,115,137-139,144-145,147-149,151-152,156,158-165,181-184,187-198,200-209
+  s_912f4f931def6b::t_6adf6bc9ea11b1 95-96,116-136,269,278-279,317-318
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 3-11,23-26,29,88-93,114,140-143,146,150,153-155,157,166-180,185-186,199
+apps/web/src/api/auth/types.ts
+  s_912f4f931def6b::t_990c9f13d5d21c 10-14
+apps/web/src/api/http/client.ts
+  s_912f4f931def6b::t_990c9f13d5d21c 26-27,96,136
+  s_912f4f931def6b::t_41885f973e7eb4 95,101
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 102-103,137-144
+apps/web/src/api/auth/index.ts
+  s_912f4f931def6b::t_990c9f13d5d21c 47-56
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 3-10,43-46
+apps/web/test/auth.spec.ts
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 10-13,46-52,70-72
+  s_912f4f931def6b::t_4a66958327df5b 8,33-45,53-54,66
+apps/web/src/auth/store.ts
+  s_912f4f931def6b::t_990c9f13d5d21c 10
+apps/web/src/auth/cookie.ts
+  s_912f4f931def6b::t_82bbe0d5f662e3 5-6,18,30
+  s_912f4f931def6b::t_eb0ccfcf56f414 3-4,7,15-17,19-21,23-29,31-34
+  s_912f4f931def6b::t_41885f973e7eb4 1-2,8-9,14
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 10-13,22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "2f99ff23ef69b09a568160483bf3242040a6c133",
+  "prompts": {},
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
