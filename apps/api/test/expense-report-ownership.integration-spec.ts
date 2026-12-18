@@ -18,7 +18,6 @@ import { demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
-import { AuthService } from '@/modules/auth/auth.service.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
 import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
@@ -221,9 +220,45 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
     await browser.post('/api/v1/auth/logout').expect(200)
   })
 
+  it('首次改密输错原密码后能重试，成功后仅新密码可登录，重复改密不影响续期', async () => {
+    const server = app.getHttpServer()
+    const browser = request.agent(server)
+    const { uid } = demoEmployees.emp205
+    const newPassword = randomBytes(12).toString('hex') + 'Aa1!'
+    const signedIn = await browser.post('/api/v1/auth/login').send({ uid, password }).expect(200)
+    const initial = readAccessToken(signedIn, false)
+    const change = (token: string, oldPassword: string) =>
+      browser
+        .post('/api/v1/auth/changePassword')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ oldPassword, newPassword })
+
+    const wrong = await change(initial, randomUUIDv7()).expect(400)
+    expect(wrong.body.fieldErrors).toContainEqual({ path: ['oldPassword'], message: '原密码错误' })
+    expect(Object.hasOwn(wrong.headers, 'set-cookie')).toBe(false)
+    const changed = await change(initial, password).expect(200)
+    const updated = readAccessToken(changed, true)
+    expect(Object.keys(changed.body.data).sort()).toEqual([
+      'accessToken',
+      'hasChangedInitialPassword',
+    ])
+    const repeated = await change(updated, password).expect(409)
+    expect(repeated.body.message).toBe('已经完成首次改密')
+    expect(Object.hasOwn(repeated.headers, 'set-cookie')).toBe(false)
+    const refreshed = await browser.post('/api/v1/auth/refresh').expect(200)
+    await browser
+      .get(path)
+      .set('Authorization', `Bearer ${readAccessToken(refreshed, true)}`)
+      .expect(200)
+
+    await request(server).post('/api/v1/auth/login').send({ uid, password }).expect(401)
+    const signedInAgain = await login(uid, newPassword)
+    await signedInAgain.get(path).expect(200)
+  })
+
   it('首次改密后两台设备的旧凭证都失效，新会话可以读取草稿，其他员工不受影响', async () => {
     const server = app.getHttpServer()
-    const { uid, id } = demoEmployees.emp204
+    const { uid } = demoEmployees.emp204
     const desktop = request.agent(server)
     const phone = request.agent(server)
     const tokens = await Promise.all(
@@ -232,28 +267,24 @@ describe('登录后的草稿归属与 W02 升级（PostgreSQL）', () => {
         return readAccessToken(result, false)
       }),
     )
-    const { sessionId } = await app.get(JwtService).verifyAsync<{ sessionId: string }>(tokens[0])
-    // 轮换刷新凭证后会话仍有效。改密只需要当前会话和原密码。
     const rotated = await desktop.post('/api/v1/auth/refresh').expect(200)
     tokens.push(readAccessToken(rotated, false))
-    const auth = app.get(AuthService)
-    const updated = await auth.changePassword(
-      sessionId,
-      id,
-      password,
-      randomBytes(12).toString('hex') + 'Aa1!',
-    )
+    // 单独保存新 Cookie，验证改密只需电脑的访问凭证，并保留两台设备的旧 Cookie 供复验。
+    const afterChange = request.agent(server)
+    const changed = await afterChange
+      .post('/api/v1/auth/changePassword')
+      .set('Authorization', `Bearer ${tokens[0]}`)
+      .send({ oldPassword: password, newPassword: randomBytes(12).toString('hex') + 'Aa1!' })
+      .expect(200)
+    const updated = readAccessToken(changed, true)
     for (const token of tokens) {
       await request(server).get(path).set('Authorization', `Bearer ${token}`).expect(401)
     }
     await desktop.post('/api/v1/auth/refresh').expect(401)
     await phone.post('/api/v1/auth/refresh').expect(401)
-    await request(server)
-      .get(path)
-      .set('Authorization', `Bearer ${updated.accessToken}`)
-      .expect(200)
-    const renewed = await auth.refreshToken(updated.refreshToken)
-    expect(renewed.hasChangedInitialPassword).toBe(true)
+    await afterChange.get(path).set('Authorization', `Bearer ${updated}`).expect(200)
+    const renewed = await afterChange.post('/api/v1/auth/refresh').expect(200)
+    readAccessToken(renewed, true)
     await first.get(path).expect(200)
   })
 
