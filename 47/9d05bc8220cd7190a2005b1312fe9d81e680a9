@@ -1,0 +1,31 @@
+apps/api/src/modules/auth/dto/change-password.dto.ts
+  s_912f4f931def6b::t_77522abf12d132 6-9,18-24
+apps/api/src/modules/auth/auth.openapi.ts
+  s_912f4f931def6b::t_77522abf12d132 2-6,8,31,41-45,97-112
+apps/api/src/modules/auth/auth.controller.ts
+  s_912f4f931def6b::t_77522abf12d132 15-18,20,124
+  h_67f487dacd1d7d 24-29,120-123,125-142
+apps/api/src/configure-openapi.ts
+  s_912f4f931def6b::t_77522abf12d132 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "479d05bc8220cd7190a2005b1312fe9d81e680a9",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
