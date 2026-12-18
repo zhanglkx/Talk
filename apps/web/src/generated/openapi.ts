@@ -198,6 +198,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/changePassword': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * 修改初始密码
+     * @description 使用当前会话的访问凭证，无需刷新 Cookie。成功后所有旧会话失效，当前设备获得新会话和刷新 Cookie。失败时不改写 Cookie。
+     */
+    post: operations['AuthController_changePassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -1204,6 +1224,122 @@ export interface operations {
         }
       }
       /** @description 退出失败，保留 Cookie 以便重试 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+    }
+  }
+  AuthController_changePassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /**
+           * Format: password
+           * @description 原密码，保留首尾空格。
+           */
+          oldPassword: string
+          /**
+           * Format: password
+           * @description 新密码须与原密码不同，包含英文大写字母、小写字母、数字和标点或符号。保留首尾空格。
+           */
+          newPassword: string & string
+        }
+      }
+    }
+    responses: {
+      /** @description data 包含访问凭证和首次改密状态。刷新凭证仅通过 HttpOnly Cookie 下发。 */
+      200: {
+        headers: {
+          'X-Request-Id': string
+          /** @description refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure */
+          'Set-Cookie': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            data: {
+              /** @description 访问凭证 */
+              accessToken: string
+              /**
+               * @description 已修改初始密码。
+               * @enum {boolean}
+               */
+              hasChangedInitialPassword: true
+            }
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 原密码错误、新旧密码相同或请求参数不符合要求 */
+      400: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 访问凭证或会话无效，请重新登录 */
+      401: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求来源不受信任 */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 已经完成首次改密 */
+      409: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求体过大 */
+      413: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 改密失败，未下发刷新凭证 */
       500: {
         headers: {
           /** @description 与响应体中的 requestId 相同 */
