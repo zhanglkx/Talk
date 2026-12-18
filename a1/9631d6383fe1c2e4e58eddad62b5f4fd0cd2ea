@@ -1,0 +1,25 @@
+apps/api/test/expense-report-ownership.integration-spec.ts
+  s_912f4f931def6b::t_0abcd56a11e724 223-258,261,272-279,285-287
+apps/api/test/change-password.e2e-spec.ts
+  s_912f4f931def6b::t_e0b218db01bdb9 178-179,182
+  s_912f4f931def6b::t_12133aa19372bc 193,200-203
+  s_912f4f931def6b::t_1c53f0b5409175 45-47,77-79,175-177,180-181,183
+  s_912f4f931def6b::t_46d41fbe4cb5a7 1-44,48-76,80-147,167-173,184-187,204-205
+  s_912f4f931def6b::t_29d651625cd70b 148-166,174,188-192,194-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "a19631d6383fe1c2e4e58eddad62b5f4fd0cd2ea",
+  "prompts": {},
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
