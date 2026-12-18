@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。[S4.3 修改初始密码](#s43-修改初始密码)已通过[当前会话传递](#s43-当前会话检查)、[密码输入校验](#s43-密码输入检查)和[改密事务复验](#s43-改密事务复验)。下一步是第 4 步，接入改密接口并补齐 OpenAPI。
+作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。[S4.3 修改初始密码](#s43-修改初始密码)已通过[当前会话传递](#s43-当前会话检查)、[密码输入校验](#s43-密码输入检查)、[改密事务复验](#s43-改密事务复验)和[改密接口验收](#s43-改密接口验收)。下一步是第 5 步，通过改密接口复验并发与回滚。
 
 ## 目标与验收
 
@@ -767,3 +767,33 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 175/175 通过。分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口测试 117/117、本机 `expense_test` 集成测试 147/147 通过。集成命令追加 `test/auth-service.integration-spec.ts test/expense-report-ownership.integration-spec.ts -t '首次改密'`，连续 3 次均通过 21/21。类型检查、Lint、构建、相关代码格式检查和 `git diff --check` 通过。
 
 本次直接调用服务执行改密。第 4 步尚未接入 `POST /api/v1/auth/changePassword`，待验证该接口的守卫、响应、刷新凭证 Cookie 和 OpenAPI，再通过接口复验并发与回滚。
+
+### S4.3 改密接口评审
+
+2026-12-18 **第 4 步工作区评审未通过。** [新增接口测试](../../apps/api/test/change-password.e2e-spec.ts)保留真实路由、守卫、输入校验和响应处理，模拟守卫查库和改密服务。8 项中 5 项通过，3 项失败。
+
+| 必须改 | 实测结果 |
+| --- | --- |
+| [改密方法](../../apps/api/src/modules/auth/auth.controller.ts#L115)缺少 `@SkipPasswordCheck()` | 待改密员工带有效访问凭证仍收到 403 和业务码 40301，改密服务调用 0 次。仅跳过首次改密限制，保留身份与会话校验 |
+| [直接返回服务结果](../../apps/api/src/modules/auth/auth.controller.ts#L129) | 单独模拟守卫放行、服务成功时，响应正文包含刷新凭证和到期时间，未下发 Cookie。应在事务成功后写 HttpOnly Cookie，`data` 只返回访问凭证和改密状态 |
+| [接口文档](../../apps/api/src/modules/auth/auth.openapi.ts)缺少改密契约 | 实际生成的 OpenAPI 未声明 Bearer 认证和 Set-Cookie，缺少 200、400、401、403、409、500 的响应结构 |
+
+- 仅带刷新 Cookie 返回 401，请求体指定身份返回 400，跨来源请求返回 403。模拟重复改密和提交失败分别返回 409 和 500，均未改写 Cookie。建议将[缺少身份时的提示](../../apps/api/src/modules/auth/auth.controller.ts#L126)与守卫的「请重新登录」统一。
+- 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 175/175 通过。追加 `--config ./vitest.config.e2e.ts` 后接口测试 122/125 通过，失败项见上表。类型检查、Lint、相关文件 Prettier 和 `git diff --check` 通过。
+- 待改密请求在守卫处被拒绝，本轮未通过接口验证真实数据库事务、并发和回滚。修复后先复跑上述失败用例。
+
+### S4.3 改密接口复评
+
+2026-12-18 **第 4 步仍有一项必须改。** 上轮 3 个失败用例中 2 个已通过。[改密方法](../../apps/api/src/modules/auth/auth.controller.ts#L116)允许待改密员工凭有效访问凭证提交，服务成功后通过 HttpOnly Cookie 下发刷新凭证，正文只返回访问凭证和改密状态。
+
+- **未通过。** [OpenAPI 测试](../../apps/api/test/change-password.e2e-spec.ts#L149)仍缺 Bearer 认证、Set-Cookie 和 200、400、401、403、409、500 响应结构。[文档配置](../../apps/api/src/configure-openapi.ts#L9)仅注册了刷新 Cookie，需补充访问凭证认证，并把[改密契约](../../apps/api/src/modules/auth/auth.openapi.ts#L25)挂到改密方法。另建议将[缺少身份时的 401 提示](../../apps/api/src/modules/auth/auth.controller.ts#L129)改为「请重新登录」。
+- **通过。** [本机专用库接口测试](../../apps/api/test/expense-report-ownership.integration-spec.ts#L223)验证原密码错误返回 400 且可重试，改密后旧密码失效、新密码可登录，重复改密返回 409 且仍可续期。改密请求不带刷新 Cookie 也成功，两台设备的旧凭证均失效，新会话能读草稿和续期。
+- 在 `apps/api` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，单测 175/175 通过。追加 `--config ./vitest.config.e2e.ts`，接口测试 124/125 通过，唯一失败项为上述 OpenAPI 契约。指定测试环境和本机 `expense_test`，追加 `--config ./vitest.config.integration.ts`，集成测试 148/148 通过。类型检查、Lint、相关文件 Prettier 和 `git diff --check` 通过。并发与回滚本轮仍由服务层测试覆盖，尚未通过改密接口复验。
+
+### S4.3 改密接口验收
+
+2026-12-18 **第 4 步通过。** [改密接口](../../apps/api/src/modules/auth/auth.controller.ts#L121)已接入 [OpenAPI 契约](../../apps/api/src/modules/auth/auth.openapi.ts#L98)。使用 Bearer 访问凭证，原密码和新密码均为必填的只写字段。成功时改密状态固定为 `true`，新刷新凭证通过 HttpOnly Cookie 下发。登录和续期仍允许两种改密状态。
+
+- [接口测试](../../apps/api/test/change-password.e2e-spec.ts#L148)复验了请求字段、认证、Cookie、成功响应和错误结构。另向本机测试服务提交超大请求，确认 413 与请求编号匹配，未改写 Cookie。Zod 从文档还原正则时未保留 Unicode 标志，另用支持 Unicode 的 Ajv 校验生成的请求结构，37 组字段、长度和字符样本与后端校验结果一致。新旧密码必须不同由后端校验，文档提供文字说明。
+- 临时启动本机构建的测试服务，运行两次 `pnpm --filter @xinghe/web run api:generate`，[生成类型](../../apps/web/src/generated/openapi.ts#L1239)一致。两端运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，API 单测 175/175、Web 84/84 通过。API 分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口 126/126、本机 `expense_test` 集成 148/148 通过。
+- 两端类型检查、Lint、构建、改动代码 Prettier 和 `git diff --check` 通过。Vite 提示一个构建文件为 524.17 kB，超过 500 kB 提示线。第 5 步待通过接口复验并发与回滚，浏览器页面联调留到 S4.4。
