@@ -1,0 +1,31 @@
+apps/web/src/pages/AuthLayout.module.css
+  s_912f4f931def6b::t_41885f973e7eb4 65-68,176-185
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 91-92,186-188
+  s_912f4f931def6b::t_40e551bffa53b3 189
+  s_912f4f931def6b::t_5521f842a60e47 69-90,93-100
+apps/web/src/main.tsx
+  s_912f4f931def6b::t_6adf6bc9ea11b1 9
+  s_912f4f931def6b::t_82bbe0d5f662e3 7,10-12
+  s_912f4f931def6b::t_eb0ccfcf56f414 6
+apps/web/src/pages/AuthLayout.tsx
+  s_912f4f931def6b::t_40e551bffa53b3 1-55
+apps/web/src/pages/LoginPage.tsx
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 43-98,100-110
+  s_912f4f931def6b::t_40e551bffa53b3 1,3-6,32,42,111-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "64313c6f01fba9030cffb4a8284ce3c1747e675a",
+  "prompts": {},
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
