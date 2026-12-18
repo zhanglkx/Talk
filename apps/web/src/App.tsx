@@ -8,6 +8,7 @@ import LoginPage from '@/pages/LoginPage.tsx'
 
 // 打开登录页时，无需同时下载报销列表、编辑表单和类型管理页面。
 const AppLayout = lazy(() => import('@/layouts/AppLayout.tsx'))
+const ChangePasswordPage = lazy(() => import('@/pages/ChangePasswordPage.tsx'))
 const ExpenseReportsPage = lazy(() => import('@/pages/ExpenseReportsPage.tsx'))
 const ExpenseReportDetailPage = lazy(() => import('@/pages/ExpenseReportDetailPage.tsx'))
 const ExpenseReportFormPage = lazy(() => import('@/pages/ExpenseReportFormPage.tsx'))
@@ -34,6 +35,18 @@ function SessionRoutes() {
     return <Spin fullscreen tip={phase === 'loggingOut' ? '正在退出登录…' : '正在恢复登录…'} />
   }
 
+  // 在挂载业务布局前分流，避免顶栏和草稿列表提前请求数据。
+  if (active && !active.hasChangedInitialPassword) {
+    return (
+      <Suspense fallback={<Spin fullscreen tip="正在加载…" />}>
+        <Routes>
+          <Route path="/change-password" element={<ChangePasswordPage key={active.id} />} />
+          <Route path="*" element={<Navigate to="/change-password" replace />} />
+        </Routes>
+      </Suspense>
+    )
+  }
+
   return (
     <AntdApp key={active?.id ?? (expired ? 'expired' : 'login')} component={false}>
       <Routes>
@@ -42,6 +55,10 @@ function SessionRoutes() {
           element={
             active ? <Navigate to="/expense-reports" replace /> : <LoginPage expired={expired} />
           }
+        />
+        <Route
+          path="/change-password"
+          element={<Navigate to={active ? '/expense-reports' : '/login'} replace />}
         />
         <Route
           path="/"
