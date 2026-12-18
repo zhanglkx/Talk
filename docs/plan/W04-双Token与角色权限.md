@@ -838,3 +838,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - [跨标签页协调](../../apps/web/src/auth/cookie.ts)依赖 Web Locks 和可用的浏览器存储。未验证缺少这些能力的浏览器、手机真机或生产 HTTPS。
 
 2026-12-18 **作者确认 S4.4 验收通过。** S4 首次改密完成，进入 [S5.1 角色与权限设计](#s51-角色与权限设计)。
+
+### 项目 Node 版本核对
+
+2026-12-18 直接运行 `node -v` 已是 26.13.0，但 pnpm 启动的前后端仍用 20.11.1。在[根目录配置](../../package.json)中将 `devEngines.runtime` 与 `volta.node`、`engines.node` 统一为 26.13.0。`pnpm install --frozen-lockfile --offline --ignore-scripts` 通过，`pnpm exec node -v`、`pnpm -r exec node -v` 和嵌套调用 `pnpm exec pnpm -r exec node -v` 均返回 v26.13.0。两端 `pnpm typecheck` 通过。`pnpm test` 初次受沙箱限制无法监听本机端口，放行后 API 单测 175/175、Web 110/110 通过。
+
+2026-12-18 `pnpm dev` 启动前端成功，后端因缺少刷新凭证签名配置退出。补齐本地配置并重载后，登录页、后端接口文档和经前端代理访问的接口文档均返回 200。匿名访问 `/api/v1/health` 返回 401，符合[登录守卫约定](../../apps/api/test/auth-guard.e2e-spec.ts#L56)。本次未执行账号登录和续期。
