@@ -1,0 +1,31 @@
+apps/web/src/pages/ChangePasswordPage.tsx
+  s_912f4f931def6b::t_2dea2c793d4d02 78-81
+  s_912f4f931def6b::t_5521f842a60e47 1-16,41-66,71,75-77,82-96,98-108,119-124,133-134,141-147,157,159,164-166,170-174
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 17-40,67-70,72-74,109-118,125-132,135-140,148-156,160-162,167-169
+  s_912f4f931def6b::t_41885f973e7eb4 97,158,163
+apps/web/src/auth/password.ts
+  s_912f4f931def6b::t_6adf6bc9ea11b1 9
+  s_912f4f931def6b::t_5521f842a60e47 1-8,10-18
+apps/web/test/password.spec.ts
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 18-22
+  s_912f4f931def6b::t_4a66958327df5b 1-17,23-32
+apps/web/src/App.tsx
+  s_912f4f931def6b::t_5521f842a60e47 11,38-49
+  s_912f4f931def6b::t_3ec9e4ef08d1a9 59-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "25982d4021b894d612f460469d5a4b98bd849c1c",
+  "prompts": {},
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
