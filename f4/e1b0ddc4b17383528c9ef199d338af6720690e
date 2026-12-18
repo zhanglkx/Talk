@@ -1,0 +1,22 @@
+docs/plan/W04-双Token与角色权限.md
+  s_d7fa1976345868::t_5413d0b71d3f23 893-895
+  s_d7fa1976345868::t_a7f593b358cc8f 900-901
+  s_d7fa1976345868::t_119c672bf3ccf2 896-899
+  s_d7fa1976345868::t_eda316afce1b0e 888-892
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "f4e1b0ddc4b17383528c9ef199d338af6720690e",
+  "prompts": {},
+  "sessions": {
+    "s_d7fa1976345868": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287d6-b007-7501-a994-a2131ca18078",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
