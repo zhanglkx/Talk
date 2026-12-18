@@ -854,3 +854,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 **开发库迁移与复验。** 迁移前已执行 4/6，员工和部门均为空。显式指定开发库，从空目录调用[迁移脚本](../../apps/api/scripts/migration.mjs)。首次检查因目录外默认 Node 20 无法加载依赖而失败。改用项目的 Node 26.13.0，执行 `migration:show`、`migration:run --transaction all` 和 `migration:show`，补齐会话、刷新凭证和首次改密状态，6/6 已执行。按作者要求开通一名本地员工，仅新增该员工和所属部门。
 
 用独立 Chrome 会话从 `http://localhost:5173/login` 登录，成功进入改密页，刷新后仍停留在该页，退出后回到登录页。登录、续期、退出均返回 200。未提交新密码，未验证该员工改密后的业务页面。已停止临时的 5174 和 3001 服务。
+
+### 开发库补齐演示员工
+
+2026-12-18 按作者要求，在本机 `expense_dev` 的同一事务中调用 [seedDepartments](../../apps/api/src/database/seed-departments.ts) 和 [seedEmployees](../../apps/api/src/database/seed-employees.ts)，新增 3 个部门和 49 名员工。逐人核对[演示名单](../../apps/api/src/database/seed-data.ts)、所属部门、启用及待改密状态，49 人的初始密码校验均通过。原员工记录保持不变。提交后共 50 人，研发部 20 人、市场部 15 人、财务部 8 人、行政部 7 人。
+
+从 5173 抽查一名新增员工，Chrome 登录后进入改密页，刷新后仍在改密页，退出后回到登录页。登录、续期、退出均返回 200。未提交新密码，其他 48 名新增员工未逐一做浏览器验证。
