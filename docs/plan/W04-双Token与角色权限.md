@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-当前为 [S4.4 页面与联调](#s44-页面与联调)。首次改密页已实现，Web 测试和本机 Chrome 联调通过，待作者在浏览器确认页面体验。
+[S4.4 页面与联调](#s44-页面与联调)已由作者确认验收通过，S4 首次改密完成。当前为 [S5.1 角色与权限设计](#s51-角色与权限设计)。
 
 ## 目标与验收
 
@@ -822,7 +822,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S4.4 页面与联调
 
-2026-12-18 **自动化通过，待作者确认页面体验。** 用 Playwright 驱动本机 Chrome，预览 Web 构建产物，通过同源代理访问真实 Nest 应用。在本机 `expense_test` 的独立空间执行迁移，创建临时员工和草稿。用独立浏览器上下文模拟不同设备，用同一上下文的两页验证共享 Cookie。13 组检查通过，结束后查询 `pg_namespace` 确认本组临时空间剩余 0 个。
+2026-12-18 **自动化验证通过。** 用 Playwright 驱动本机 Chrome，预览 Web 构建产物，通过同源代理访问真实 Nest 应用。在本机 `expense_test` 的独立空间执行迁移，创建临时员工和草稿。用独立浏览器上下文模拟不同设备，用同一上下文的两页验证共享 Cookie。13 组检查通过，结束后查询 `pg_namespace` 确认本组临时空间剩余 0 个。
 
 | 操作 | 实测结果 |
 | --- | --- |
@@ -835,4 +835,6 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 桌面与窄屏 | 检查 1440×900 桌面布局。初测窄屏需下滑才能提交，收紧间距后 390×844 首屏可见确认和退出按钮，320 像素宽无横向滚动。浏览器无未捕获脚本异常 |
 
 - 在 `apps/web` 运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，110/110 通过，覆盖[密码规则](../../apps/web/test/password.spec.ts)、[请求契约](../../apps/web/test/auth.spec.ts)、[登录切换](../../apps/web/test/session.spec.ts)和[权限响应](../../apps/web/test/http.spec.ts)。`tsc -b`、`oxlint`、Vite 构建（`envDir: false`）、改动代码 Prettier 和 `git diff --check` 通过。Vite 仍提示一份 524.65 kB 的构建文件超过 500 kB。
-- [跨标签页协调](../../apps/web/src/auth/cookie.ts)依赖 Web Locks 和可用的浏览器存储。未验证缺少这些能力的浏览器、手机真机或生产 HTTPS。按[页面验收规则](../../.kiro/steering/step-gate.md)，当前保留在 S4.4。
+- [跨标签页协调](../../apps/web/src/auth/cookie.ts)依赖 Web Locks 和可用的浏览器存储。未验证缺少这些能力的浏览器、手机真机或生产 HTTPS。
+
+2026-12-18 **作者确认 S4.4 验收通过。** S4 首次改密完成，进入 [S5.1 角色与权限设计](#s51-角色与权限设计)。
