@@ -844,3 +844,13 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-18 直接运行 `node -v` 已是 26.13.0，但 pnpm 启动的前后端仍用 20.11.1。在[根目录配置](../../package.json)中将 `devEngines.runtime` 与 `volta.node`、`engines.node` 统一为 26.13.0。`pnpm install --frozen-lockfile --offline --ignore-scripts` 通过，`pnpm exec node -v`、`pnpm -r exec node -v` 和嵌套调用 `pnpm exec pnpm -r exec node -v` 均返回 v26.13.0。两端 `pnpm typecheck` 通过。`pnpm test` 初次受沙箱限制无法监听本机端口，放行后 API 单测 175/175、Web 110/110 通过。
 
 2026-12-18 `pnpm dev` 启动前端成功，后端因缺少刷新凭证签名配置退出。补齐本地配置并重载后，登录页、后端接口文档和经前端代理访问的接口文档均返回 200。匿名访问 `/api/v1/health` 返回 401，符合[登录守卫约定](../../apps/api/test/auth-guard.e2e-spec.ts#L56)。本次未执行账号登录和续期。
+
+### 演示员工登录排查
+
+2026-12-18 开发入口（5173 → 3000）登录返回 500。11:55:05 的 PostgreSQL 日志显示登录查询缺少 `employees.has_changed_initial_password` 列，未能用请求编号关联到后端终端日志。复现时通过后端连接端口与 PostgreSQL 会话确认目标是本机 `expense_dev`。
+
+核对本机 `expense_test` 已执行[首次改密迁移](../../apps/api/src/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.ts)。按[演示环境说明](../../README.md#用两名演示员工验收登录)使用测试模式，临时改用 5174 → 3001 端口。用 Playwright 驱动 Chrome 登录后进入改密页，刷新后仍停留在该页，退出后回到登录页。登录、续期、退出均返回 200，未提交新密码。
+
+**开发库迁移与复验。** 迁移前已执行 4/6，员工和部门均为空。显式指定开发库，从空目录调用[迁移脚本](../../apps/api/scripts/migration.mjs)。首次检查因目录外默认 Node 20 无法加载依赖而失败。改用项目的 Node 26.13.0，执行 `migration:show`、`migration:run --transaction all` 和 `migration:show`，补齐会话、刷新凭证和首次改密状态，6/6 已执行。按作者要求开通一名本地员工，仅新增该员工和所属部门。
+
+用独立 Chrome 会话从 `http://localhost:5173/login` 登录，成功进入改密页，刷新后仍停留在该页，退出后回到登录页。登录、续期、退出均返回 200。未提交新密码，未验证该员工改密后的业务页面。已停止临时的 5174 和 3001 服务。
