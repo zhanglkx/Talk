@@ -1,0 +1,34 @@
+pnpm-lock.yaml
+  s_5c2875be197561::t_e8485c9a0dfb34 206-208,2393-2524,5139
+package.json
+  s_c2875f47f3e4a4::t_c56385dbd5ef42 11-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "78939227cec65577044db1a614f93b36ddc5c323",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_c2875f47f3e4a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28738-3cd5-7d10-a9b5-6f6f1db6b682",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
