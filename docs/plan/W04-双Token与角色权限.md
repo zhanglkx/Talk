@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-作者已确认 [S4.2 识别与限制](#s42-登录守卫验证通过)验收通过。[S4.3 修改初始密码](#s43-修改初始密码)已通过[当前会话传递](#s43-当前会话检查)、[密码输入校验](#s43-密码输入检查)、[改密事务复验](#s43-改密事务复验)和[改密接口验收](#s43-改密接口验收)。下一步是第 5 步，通过改密接口复验并发与回滚。
+[S4.3 修改初始密码](#s43-修改初始密码)的 5 步均已通过，见[改密接口验收](#s43-改密接口验收)和[并发与回滚验收](#s43-并发与回滚验收)。下一步是 [S4.4 页面与联调](#小步安排)，验证首次登录、刷新、直达业务地址和改密后的跳转。
 
 ## 目标与验收
 
@@ -797,3 +797,17 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - [接口测试](../../apps/api/test/change-password.e2e-spec.ts#L148)复验了请求字段、认证、Cookie、成功响应和错误结构。另向本机测试服务提交超大请求，确认 413 与请求编号匹配，未改写 Cookie。Zod 从文档还原正则时未保留 Unicode 标志，另用支持 Unicode 的 Ajv 校验生成的请求结构，37 组字段、长度和字符样本与后端校验结果一致。新旧密码必须不同由后端校验，文档提供文字说明。
 - 临时启动本机构建的测试服务，运行两次 `pnpm --filter @xinghe/web run api:generate`，[生成类型](../../apps/web/src/generated/openapi.ts#L1239)一致。两端运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache`，API 单测 175/175、Web 84/84 通过。API 分别追加 `--config ./vitest.config.e2e.ts` 和 `--config ./vitest.config.integration.ts`，接口 126/126、本机 `expense_test` 集成 148/148 通过。
 - 两端类型检查、Lint、构建、改动代码 Prettier 和 `git diff --check` 通过。Vite 提示一个构建文件为 524.17 kB，超过 500 kB 提示线。第 5 步待通过接口复验并发与回滚，浏览器页面联调留到 S4.4。
+
+### S4.3 并发与回滚验收
+
+2026-12-18 **第 5 步通过，S4.3 完成。** 在本机 `expense_test` 的独立空间启动真实接口。用两个客户端代表电脑和手机，分别保留两边的访问凭证和 Cookie。[并发测试](../../apps/api/test/change-password.integration-spec.ts#L158)通过 PostgreSQL 确认第二个请求正在等待第一个事务，再解除测试用表锁。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| [两台设备同时提交不同密码](../../apps/api/test/change-password.integration-spec.ts#L209) | 先拿锁的一方返回 200，另一方返回 401 且未改写 Cookie。只有成功方的新密码能登录。两端旧凭证均无法查草稿或续期，改密只留下一个有效会话，新凭证可查草稿和续期 |
+| [旧密码登录、同会话续期、跨设备续期](../../apps/api/test/change-password.integration-spec.ts#L216) | 三种场景各验证两种顺序。改密先提交，另一请求返回 401。登录或续期先提交，虽可返回 200，但刚签发的旧会话凭证在改密提交后失效 |
+| [电脑提交失败，手机等待改密](../../apps/api/test/change-password.integration-spec.ts#L276) | 电脑返回 500 且不改写 Cookie，手机随后返回 200，只有手机设置的新密码生效 |
+| [签发、写入和提交失败](../../apps/api/test/change-password.integration-spec.ts#L292) | 模拟签发异常，在写入刷新凭证和提交事务时分别触发数据库异常。核对故障来源后确认均返回 500，无成功数据且不改写 Cookie。密码哈希、改密状态、两端会话和刷新凭证记录与操作前一致。旧密码仍可登录，两端仍能续期且读草稿返回 40301，重试改密成功 |
+
+- 在 `apps/api` 指定测试环境和本机专用库，运行 `node node_modules/vitest/vitest.mjs run --no-cache --no-fsModuleCache --config ./vitest.config.integration.ts test/change-password.integration-spec.ts`，连续 3 轮均通过 11/11。去掉文件名后全量集成 159/159 通过。查询 `pg_namespace` 确认本组临时空间剩余 0 个。
+- 上述 Vitest 命令不指定配置时 API 单测 175/175 通过，改用 `--config ./vitest.config.e2e.ts` 时接口测试 126/126 通过。API 类型检查、Lint、新增测试 Prettier 和 `git diff --check` 通过。尚未验证浏览器多标签页和迟到的续期响应覆盖 Cookie 的风险，留到 S4.4。
