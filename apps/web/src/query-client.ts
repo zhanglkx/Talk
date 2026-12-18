@@ -12,9 +12,14 @@ function shouldRetryQuery(failureCount: number, error: Error) {
   return error.kind === 'network' || (error.kind === 'http' && (error.status ?? 0) >= 500)
 }
 
-// 续期失败时写入还没发生。只标记缓存过期，避免回读又立刻发起续期。
+// 续期失败、请求取消或需要先改密时只标记缓存过期，避免立即回读业务数据。
 export function refetchAfterWrite(error: Error | null) {
-  if (error instanceof ApiError && (error.kind === 'refresh' || error.kind === 'canceled')) {
+  if (
+    error instanceof ApiError &&
+    (error.kind === 'refresh' ||
+      error.kind === 'canceled' ||
+      (error.status === 403 && error.code === 40301))
+  ) {
     return 'none' as const
   }
   return 'active' as const

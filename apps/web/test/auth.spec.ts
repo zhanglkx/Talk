@@ -5,8 +5,12 @@ import { httpClient } from '@/api/http/client.ts'
 import { ApiError, authApi } from '@/api/index.ts'
 import { getSession } from '@/auth/session.ts'
 
-describe('员工登录', () => {
+describe('员工登录与首次改密', () => {
   const input = { uid: '  test-user  ', password: ` ${randomBytes(24).toString('hex')} ` }
+  const passwords = {
+    oldPassword: input.password,
+    newPassword: ` Aa4!${randomBytes(6).toString('hex')} `,
+  }
 
   afterEach(() => {
     vi.restoreAllMocks()
@@ -26,6 +30,28 @@ describe('员工登录', () => {
     expect(isDeepStrictEqual(body, { uid: input.uid.trim(), password: input.password })).toBe(true)
   })
 
+  it('改密只原样发送两项密码，携带当前登录凭证，禁止自动续期重发', async () => {
+    const data = { accessToken: randomBytes(24).toString('hex'), hasChangedInitialPassword: true }
+    const post = vi.spyOn(httpClient, 'post').mockResolvedValue(data)
+    const form = { ...passwords, confirmation: passwords.newPassword, employeeId: 'ignored' }
+    expect(isDeepStrictEqual(await authApi.changePassword(form), data)).toBe(true)
+    expect(post.mock.calls.length).toBe(1)
+    const [path, body, options] = post.mock.calls[0]
+    expect(path).toBe('/auth/changePassword')
+    expect(options).toEqual({ manualRenewal: true })
+    expect(isDeepStrictEqual(body, passwords)).toBe(true)
+  })
+
+  it('改密成功必须明确返回已改密状态', async () => {
+    vi.spyOn(httpClient, 'post').mockResolvedValue({
+      accessToken: 'test',
+      hasChangedInitialPassword: false,
+    })
+    await expect(authApi.changePassword(passwords)).rejects.toMatchObject({
+      kind: 'invalid-response',
+    })
+  })
+
   it.each([
     undefined,
     null,
@@ -37,10 +63,13 @@ describe('员工登录', () => {
     { accessToken: 'test' },
     { accessToken: 'test', hasChangedInitialPassword: 'false' },
     { accessToken: 'test', hasChangedInitialPassword: true, refreshToken: 'unexpected' },
-  ])('登录和续期都拒绝无效响应（用例 %#）', async (value) => {
+  ])('登录、续期和改密都拒绝无效响应（用例 %#）', async (value) => {
     vi.spyOn(httpClient, 'post').mockResolvedValue(value)
     await expect(authApi.login(input)).rejects.toMatchObject({ kind: 'invalid-response' })
     await expect(authApi.refresh()).rejects.toMatchObject({ kind: 'invalid-response' })
+    await expect(authApi.changePassword(passwords)).rejects.toMatchObject({
+      kind: 'invalid-response',
+    })
     expect(getSession()).toBeNull()
   })
 

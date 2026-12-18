@@ -23,6 +23,8 @@ interface HttpClientConfig {
 
 type HttpOptions = RequestOptions & {
   anonymous?: boolean
+  // 改密在写 Cookie 之前自行续期。持锁期间再次排队续期会等到自己释放锁。
+  manualRenewal?: boolean
   // 仅由业务模块为已确认受全局守卫保护的写接口开启。
   retryOnGuardRejection?: boolean
 }
@@ -90,12 +92,15 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
 
     // 闲置时不清空表单，也不无限延长登录。下一次业务操作先检查到期时间。
     if (signal?.aborted) throw canceled()
-    const renewedBeforeSend = session?.needsRefresh()
+    const previouslyAllowed = session?.hasChangedInitialPassword
+    const renewedBeforeSend = !options.manualRenewal && session?.needsRefresh()
     if (session && renewedBeforeSend)
       await waitForRefresh(session.renew(), signal ?? session.signal)
 
     for (let attempt = 0; ; attempt++) {
-      if (signal?.aborted) throw canceled()
+      // 续期或别的请求可能刚刚发现必须改密。此时不要继续发送原来的业务请求。
+      if (signal?.aborted || (previouslyAllowed && !session.hasChangedInitialPassword))
+        throw canceled()
       const token = session?.accessToken
       try {
         const response = await transport.request<unknown, AxiosResponse<unknown, unknown>, unknown>(
@@ -128,7 +133,15 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
       } catch (error) {
         if (signal?.aborted) throw canceled()
         const failure = normalizeApiError(error)
-        if (!session || failure.status !== 401 || renewedBeforeSend || attempt > 0) throw failure
+        if (failure.status === 403 && failure.code === 40301) session?.requirePasswordChange()
+        if (
+          !session ||
+          options.manualRenewal ||
+          failure.status !== 401 ||
+          renewedBeforeSend ||
+          attempt > 0
+        )
+          throw failure
         if (method === 'POST' && !(options.retryOnGuardRejection && rejectedByGuard(error))) {
           throw failure
         }

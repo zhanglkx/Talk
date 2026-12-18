@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, authApi } from '@/api/index.ts'
-import { getSession, logout, restoreSession, sessionStore, startSession } from '@/auth/session.ts'
+import {
+  changeInitialPassword,
+  checkLoginVersion,
+  getSession,
+  logout,
+  restoreSession,
+  sessionStore,
+  startSession,
+} from '@/auth/session.ts'
 import { createQueryClient, refetchAfterWrite } from '@/query-client.ts'
 import { draftSaveFailure } from '@/features/expense-reports/form-values.ts'
 
@@ -11,6 +19,16 @@ function loginFor(seconds: number, sessionId = 'first', sub = 'employee') {
 }
 
 describe('恢复登录和凭证轮换', () => {
+  const input = { oldPassword: 'initial', newPassword: 'changed' }
+  const firstLogin = (seconds: number) => ({
+    ...loginFor(seconds),
+    hasChangedInitialPassword: false,
+  })
+  const changed = (sessionId = 'new', employee = 'employee') => ({
+    ...loginFor(60, sessionId, employee),
+    hasChangedInitialPassword: true as const,
+  })
+
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-14T00:00:00Z'))
@@ -61,6 +79,134 @@ describe('恢复登录和凭证轮换', () => {
     } finally {
       unsubscribe()
     }
+  })
+
+  it('改密等待同一份续期，连续提交只发一次，成功后切换到本人新会话', async () => {
+    startSession(firstLogin(0))
+    const old = getSession()!
+    let finish!: (result: ReturnType<typeof firstLogin>) => void
+    const refresh = vi.spyOn(authApi, 'refresh').mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const change = vi.spyOn(authApi, 'changePassword').mockResolvedValue(changed())
+    const requests = [old.renew(), changeInitialPassword(input), changeInitialPassword(input)]
+    await Promise.resolve()
+    expect(refresh.mock.calls.length).toBe(1)
+    expect(change.mock.calls.length).toBe(0)
+    finish(firstLogin(60))
+    await Promise.all(requests)
+    expect(refresh.mock.calls.length).toBe(1)
+    expect(change.mock.calls.length).toBe(1)
+    expect(old.signal.aborted).toBe(true)
+    expect(getSession()?.hasChangedInitialPassword).toBe(true)
+    expect(getSession()?.accessToken === changed().accessToken).toBe(true)
+    await changeInitialPassword(input)
+    expect(change.mock.calls.length).toBe(1)
+  })
+
+  it('改密已开始时，排队的旧续期不能再使用改密后的 Cookie', async () => {
+    startSession(firstLogin(60))
+    const old = getSession()!
+    const refresh = vi.spyOn(authApi, 'refresh')
+    vi.spyOn(authApi, 'changePassword').mockResolvedValue(changed())
+    await Promise.all([changeInitialPassword(input), old.renew()])
+    expect(refresh.mock.calls.length).toBe(0)
+    expect(getSession()?.hasChangedInitialPassword).toBe(true)
+  })
+
+  it('改密响应到达前旧登录已经失效，不能用旧结果覆盖新登录', async () => {
+    startSession(firstLogin(60))
+    const next = loginFor(120, 'other', 'another-employee')
+    vi.spyOn(authApi, 'changePassword').mockImplementationOnce(async () => {
+      startSession(next)
+      return changed()
+    })
+    await changeInitialPassword(input)
+    expect(getSession()?.accessToken === next.accessToken).toBe(true)
+  })
+
+  it('改密前已到期先续期，发现已改密时不再提交表单', async () => {
+    startSession(firstLogin(0))
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue(loginFor(60))
+    const change = vi.spyOn(authApi, 'changePassword')
+    await changeInitialPassword(input)
+    expect(refresh.mock.calls.length).toBe(1)
+    expect(change.mock.calls.length).toBe(0)
+    expect(getSession()?.hasChangedInitialPassword).toBe(true)
+  })
+
+  it.each([
+    ['first', 'employee'],
+    ['new', 'other'],
+  ])('改密返回旧会话或其他员工时不放行业务页面（用例 %#）', async (id, employee) => {
+    startSession(firstLogin(60))
+    vi.spyOn(authApi, 'changePassword').mockResolvedValue(changed(id, employee))
+    await expect(changeInitialPassword(input)).rejects.toMatchObject({ kind: 'invalid-response' })
+    expect(getSession()?.hasChangedInitialPassword).toBe(false)
+  })
+
+  it('改密收到 401 只恢复登录，员工手动重试后才重新提交', async () => {
+    startSession(firstLogin(60))
+    const refresh = vi.spyOn(authApi, 'refresh').mockResolvedValue(firstLogin(120))
+    const change = vi
+      .spyOn(authApi, 'changePassword')
+      .mockRejectedValueOnce(new ApiError('请重新登录', { kind: 'http', status: 401 }))
+      .mockResolvedValueOnce(changed())
+    await expect(changeInitialPassword(input)).rejects.toMatchObject({ status: 401 })
+    expect(refresh.mock.calls.length).toBe(1)
+    expect(change.mock.calls.length).toBe(1)
+    expect(getSession()?.hasChangedInitialPassword).toBe(false)
+    await changeInitialPassword(input)
+    expect(change.mock.calls.length).toBe(2)
+    expect(getSession()?.hasChangedInitialPassword).toBe(true)
+  })
+
+  it.each(['network', 'timeout', 'invalid-response'] as const)(
+    '改密结果不确定时保留表单，不自动重发（%s）',
+    async (kind) => {
+      startSession(firstLogin(60))
+      const session = getSession()
+      const change = vi
+        .spyOn(authApi, 'changePassword')
+        .mockRejectedValue(new ApiError('未知', { kind }))
+      const refresh = vi.spyOn(authApi, 'refresh')
+      await expect(changeInitialPassword(input)).rejects.toMatchObject({ kind })
+      expect(session === getSession()).toBe(true)
+      expect(change.mock.calls.length).toBe(1)
+      expect(refresh.mock.calls.length).toBe(0)
+    },
+  )
+
+  it('别的标签页已更换登录，待提交的旧表单失效', async () => {
+    let version = 'first'
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('localStorage', { getItem: () => version })
+    const change = vi.spyOn(authApi, 'changePassword')
+    startSession(firstLogin(60))
+    version = 'next'
+    checkLoginVersion()
+    await changeInitialPassword(input)
+    expect(change.mock.calls.length).toBe(0)
+    expect(getSession()).toBeNull()
+  })
+
+  it('退出失败后刷新再重试，不得退出其他标签页的新登录', async () => {
+    let version = 'first'
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('navigator', {})
+    vi.stubGlobal('localStorage', { getItem: () => version })
+    const end = vi.spyOn(authApi, 'logout').mockRejectedValue(new Error())
+    startSession(firstLogin(60))
+    await logout()
+    expect(sessionStore.getState().phase).toBe('logoutFailed')
+    version = 'next'
+    sessionStore.setState(sessionStore.getInitialState(), true)
+    await restoreSession()
+    await logout()
+    expect(end.mock.calls.length).toBe(1)
+    expect(sessionStore.getState().phase).toBe('ready')
   })
 
   it('首次恢复收到 401 时安静回登录页', async () => {
@@ -120,7 +266,7 @@ describe('恢复登录和凭证轮换', () => {
 
   it('退出立刻取消旧业务请求，等在途刷新结束再清 Cookie，刷新不能恢复旧登录', async () => {
     let finish!: (result: ReturnType<typeof loginFor>) => void
-    vi.spyOn(authApi, 'refresh').mockReturnValue(
+    const request = vi.spyOn(authApi, 'refresh').mockReturnValue(
       new Promise((resolve) => {
         finish = resolve
       }),
@@ -129,6 +275,8 @@ describe('恢复登录和凭证轮换', () => {
     startSession(loginFor(5))
     const session = getSession()!
     const refresh = session.renew()
+    await Promise.resolve()
+    expect(request.mock.calls.length).toBe(1)
     const exiting = logout()
     await logout()
     expect(getSession()).toBeNull()
@@ -166,6 +314,8 @@ describe('恢复登录和凭证轮换', () => {
     startSession(loginFor(5))
     const previous = getSession()!
     const pending = previous.renew()
+    await Promise.resolve()
+    expect(refresh.mock.calls.length).toBe(1)
     startSession({ ...loginFor(5, 'new'), hasChangedInitialPassword: false })
     const current = getSession()!
     await pending

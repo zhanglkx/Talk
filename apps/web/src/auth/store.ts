@@ -7,6 +7,7 @@ export interface Session {
   readonly hasChangedInitialPassword: boolean
   readonly signal: AbortSignal
   readonly pending: Promise<void> | undefined
+  requirePasswordChange: () => void
   needsRefresh: () => boolean
   renew: (rejectedToken?: string) => Promise<void>
   end: (reason: 'logout' | 'expired') => void

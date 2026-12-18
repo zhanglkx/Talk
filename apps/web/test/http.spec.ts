@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createHttpClient } from '@/api/http/client.ts'
 import { ApiError, authApi, isRequestCanceled } from '@/api/index.ts'
 import { getSession, sessionStore, startSession } from '@/auth/session.ts'
+import { refetchAfterWrite } from '@/query-client.ts'
 
 interface EchoResponse {
   method: string
@@ -58,6 +59,7 @@ describe('公共 HTTP 请求契约', () => {
     if (path === '/health') return success(response, { status: 'ok' })
     if (path === '/unauthorized') return json(response, 401, { message: '请先登录' })
     if (path === '/forbidden') return json(response, 403, { message: '没有操作权限' })
+    if (path === '/denied') return json(response, 403, { code: 40302, message: '无权访问' })
     if (path === '/password-required') {
       received.push(request.method ?? '')
       return json(response, 403, {
@@ -342,6 +344,41 @@ describe('公共 HTTP 请求契约', () => {
     expect(writeFailureCount).toBe(1)
     expect(refresh.mock.calls.length).toBe(0)
     await expect(client.get('/identity')).resolves.toBe('first')
+  })
+
+  it('只有 40301 会要求改密，40302 保留业务页面，两者均不续期', async () => {
+    startSession(firstLogin)
+    const session = getSession()!
+    const refresh = vi.spyOn(authApi, 'refresh')
+    await expect(client.get('/denied')).rejects.toMatchObject({ status: 403, code: 40302 })
+    expect(session.hasChangedInitialPassword).toBe(true)
+    const failure = await client.post<never>('/password-required').catch((error: Error) => error)
+    expect(failure).toMatchObject({ status: 403, code: 40301 })
+    expect(refetchAfterWrite(failure)).toBe('none')
+    expect(session.hasChangedInitialPassword).toBe(false)
+    expect(getSession() === session).toBe(true)
+    expect(refresh.mock.calls.length).toBe(0)
+  })
+
+  it('续期发现尚未改密时取消等待中的业务重发', async () => {
+    startSession(firstLogin)
+    vi.spyOn(authApi, 'refresh').mockResolvedValue({
+      ...secondLogin,
+      hasChangedInitialPassword: false,
+    })
+    await expect(client.get('/protected/list')).rejects.toMatchObject({ kind: 'canceled' })
+    expect(received).toEqual(['/protected/list/old'])
+    expect(getSession()?.hasChangedInitialPassword).toBe(false)
+  })
+
+  it('改密自行管理续期，请求只使用一次当前访问凭证', async () => {
+    startSession({ ...firstLogin, hasChangedInitialPassword: false })
+    const refresh = vi.spyOn(authApi, 'refresh')
+    await expect(
+      client.post('/protected/change', {}, { manualRenewal: true }),
+    ).rejects.toMatchObject({ status: 401 })
+    expect(received).toEqual(['/protected/change/old'])
+    expect(refresh.mock.calls.length).toBe(0)
   })
 
   it('待改密的 40301 保留登录和业务码，不续期也不重发读写请求', async () => {
