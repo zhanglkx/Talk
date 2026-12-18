@@ -12,10 +12,21 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common'
 import type { CookieOptions, Request, Response } from 'express'
-import { LoginDocs, LogoutDocs, RefreshDocs } from '@/modules/auth/auth.openapi.js'
+import {
+  ChangePasswordDocs,
+  LoginDocs,
+  LogoutDocs,
+  RefreshDocs,
+} from '@/modules/auth/auth.openapi.js'
 import { AuthService } from '@/modules/auth/auth.service.js'
 import { loginSchema, type LoginDto } from '@/modules/auth/dto/login.dto.js'
 import { Public } from '@/modules/auth/public.decorator.js'
+import {
+  type ChangePasswordDto,
+  changePasswordSchema,
+} from '@/modules/auth/dto/change-password.dto.js'
+import { type AuthRequest } from '@/common/request-context.js'
+import { SkipPasswordCheck } from '@/modules/auth/SkipPasswordCheck.decorator.js'
 
 // 登录、续期和退出都会改写 Cookie。按浏览器访问的地址校验来源，代理需要保留原始 Host。
 function checkOrigin(request: Request) {
@@ -105,5 +116,28 @@ export class AuthController {
     // 事务失败时保留 Cookie，浏览器下次还能用它重试退出。
     clearRefreshCookie(response)
     return null
+  }
+
+  @Post('changePassword')
+  @HttpCode(HttpStatus.OK)
+  @SkipPasswordCheck()
+  @ChangePasswordDocs()
+  async changePassword(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: Response,
+    @Body({ schema: changePasswordSchema }) dto: ChangePasswordDto,
+  ) {
+    checkOrigin(request)
+
+    const { sessionId, employeeId } = request
+
+    if (!sessionId || !employeeId) {
+      throw new UnauthorizedException('请求来源不受信任')
+    }
+
+    const { accessToken, refreshToken, refreshTokenExpiresAt, hasChangedInitialPassword } =
+      await this.authService.changePassword(sessionId, employeeId, dto.oldPassword, dto.newPassword)
+    setRefreshCookie(response, refreshToken, refreshTokenExpiresAt)
+    return { accessToken, hasChangedInitialPassword }
   }
 }

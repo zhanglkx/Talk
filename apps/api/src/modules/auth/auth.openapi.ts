@@ -1,5 +1,11 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common'
-import { ApiCookieAuth, ApiOkResponse, ApiOperation, type SchemaObject } from '@nestjs/swagger'
+import {
+  ApiBearerAuth,
+  ApiCookieAuth,
+  ApiOkResponse,
+  ApiOperation,
+  type SchemaObject,
+} from '@nestjs/swagger'
 import { ApiErrorResponse } from '@/common/openapi/http-responses.js'
 
 function cookieResponse(description: string, cookieDescription: string, data: SchemaObject) {
@@ -22,7 +28,7 @@ function cookieResponse(description: string, cookieDescription: string, data: Sc
   })
 }
 
-function tokenResponse() {
+function tokenResponse(passwordState: 'current' | 'changed' = 'current') {
   return cookieResponse(
     'data 包含访问凭证和首次改密状态。刷新凭证仅通过 HttpOnly Cookie 下发。',
     'refresh_token，HttpOnly，SameSite=Strict，Path=/api/v1/auth，生产环境启用 Secure',
@@ -32,10 +38,11 @@ function tokenResponse() {
       additionalProperties: false,
       properties: {
         accessToken: { type: 'string', minLength: 1, description: '访问凭证' },
-        hasChangedInitialPassword: {
-          type: 'boolean',
-          description: '是否已修改初始密码。为 false 时需先修改密码。',
-        },
+        // 登录和续期返回当前状态，只有首次改密成功时才能保证为 true。
+        hasChangedInitialPassword:
+          passwordState === 'changed'
+            ? { type: 'boolean', enum: [true], description: '已修改初始密码。' }
+            : { type: 'boolean', description: '是否已修改初始密码。为 false 时需先修改密码。' },
       },
     },
   )
@@ -85,5 +92,23 @@ export function LogoutDocs() {
     ),
     ApiErrorResponse(HttpStatus.FORBIDDEN, '请求来源不受信任'),
     ApiErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, '退出失败，保留 Cookie 以便重试'),
+  )
+}
+
+export function ChangePasswordDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: '修改初始密码',
+      description:
+        '使用当前会话的访问凭证，无需刷新 Cookie。成功后所有旧会话失效，当前设备获得新会话和刷新 Cookie。失败时不改写 Cookie。',
+    }),
+    ApiBearerAuth(),
+    tokenResponse('changed'),
+    ApiErrorResponse(HttpStatus.BAD_REQUEST, '原密码错误、新旧密码相同或请求参数不符合要求'),
+    ApiErrorResponse(HttpStatus.UNAUTHORIZED, '访问凭证或会话无效，请重新登录'),
+    ApiErrorResponse(HttpStatus.FORBIDDEN, '请求来源不受信任'),
+    ApiErrorResponse(HttpStatus.CONFLICT, '已经完成首次改密'),
+    ApiErrorResponse(HttpStatus.PAYLOAD_TOO_LARGE, '请求体过大'),
+    ApiErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, '改密失败，未下发刷新凭证'),
   )
 }

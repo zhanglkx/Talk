@@ -6,6 +6,7 @@ export function configureOpenApi(app: INestApplication): void {
     .setTitle('星河报销 API')
     .setVersion('1.0')
     .setOpenAPIVersion('3.0.3')
+    .addBearerAuth()
     .addCookieAuth('refresh_token', { type: 'apiKey' }, 'refreshToken')
     .build()
 
