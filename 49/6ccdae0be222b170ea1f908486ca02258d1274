@@ -1,0 +1,21 @@
+apps/api/test/change-password.integration-spec.ts
+  s_912f4f931def6b::t_995e0510e372ec 163,250-292,302-303
+  s_912f4f931def6b::t_bf19a42ce0cd2e 1-38,46-90,96-126,129-137,143-158,171-235,238-239,242-243,246-249,313,326
+  s_912f4f931def6b::t_7c8816fa1dfd1a 39-45,91-95,127-128,138-142,159-162,164-170,236-237,240-241,244-245,293-301,304-312,314-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "496ccdae0be222b170ea1f908486ca02258d1274",
+  "prompts": {},
+  "sessions": {
+    "s_912f4f931def6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286df-4675-7212-9f3f-c14267581283",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
