@@ -194,6 +194,18 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 同一权限授给不同角色时，每条授权单独判断。例如管理员已经通过 `EMPLOYEE` 获得查询权限。即使另给 `ADMIN` 授予同一权限，也可以撤销这条额外授权。初始化时只需给 `EMPLOYEE` 授予查询权限。
 
+**报销类型的初始授权。** 五项权限初始均启用。每位启用员工都通过 `EMPLOYEE` 获得查询权限，财务无需额外授权。只有 `ADMIN` 可以获得四项维护权限。
+
+| 操作 | `permissions.code` | 初始授权角色 | `permissions.is_core` | `role_permissions.is_required` |
+| --- | --- | --- | --- | --- |
+| 查询 | `expense_type:read` | `EMPLOYEE` | `true` | `true` |
+| 新增 | `expense_type:create` | `ADMIN` | `false` | `false` |
+| 编辑 | `expense_type:update` | `ADMIN` | `false` | `false` |
+| 停用 | `expense_type:disable` | `ADMIN` | `false` | `false` |
+| 启用 | `expense_type:enable` | `ADMIN` | `false` | `false` |
+
+停用维护权限不会改变已有报销类型的启用状态。员工仍能选择已启用的类型填单。若没有可用类型，需先让管理员具备新增或启用权限，再新增或启用合适的类型，员工才能填写新明细。
+
 **部门主管。** 部门的 `manager_id` 可为空，指定时核对员工存在、已启用且属于本部门。主管调离或停用时，在同一事务内清空原部门仍指向本人的主管设置。详见[主管设置评审](#s51-部门主管的设置)。
 
 | 设计项 | 评审时需要讲清楚的问题 |
@@ -985,3 +997,11 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-19 作者确认两张关联表都采用[联合主键方案](#s51-角色与权限设计)。参考 [PostgreSQL 多对多关系示例](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK)和 [TypeORM 联合主键](https://typeorm.io/docs/entity/entities/#primary-columns)。
 
 在 `apps/api` 用 Node 和项目安装的 TypeORM 离线构建示例映射，核对两组主键列均非空、四个外键分别引用对应表的 `id`。将 `is_required` 分别设为真和假，`getId()` 返回相同的角色与权限组合。未修改实体，未连库验证重复写入或外键约束。
+
+### S5.1 报销类型初始授权评审
+
+2026-12-19 作者确认[报销类型的四项维护操作](../../apps/api/src/modules/expense-types/expense-types.controller.ts#L38)只授予 `ADMIN`，均允许停用和撤销。用 Node 读取上方初始授权表，分别推演初始状态和四项维护权限全部停用后的结果。普通员工、财务、管理员、兼任财务和管理员的员工各检查五项操作，40/40 符合预期。
+
+在 `apps/web` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run test/expense-report-form.spec.ts --reporter=dot`，表单单测 7/7 通过。核对[新明细校验](../../apps/api/src/modules/expense-reports/expense-reports.service.ts#L226)与[页面提示](../../apps/web/src/features/expense-reports/ExpenseReportForm.tsx#L102)，没有启用类型时无法填写新明细。未验证实际权限接口或数据库。
+
+下一步确定首位管理员和已有员工的迁移方案。[演示员工初始化脚本](../../apps/api/src/database/seed-employees.ts)会跳过已有员工，需单独验证已有启用账号都补齐了 `EMPLOYEE`，重复执行时不重复授权，[草稿申请人](../../apps/api/src/modules/expense-reports/expense-report.entity.ts#L25)保持不变。
