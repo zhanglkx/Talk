@@ -1,4 +1,7 @@
 import { DataSource, type EntityMetadata } from 'typeorm'
+import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { EmployeeRoleEntity } from '@/modules/rbac/employee-role.entity.js'
 import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
 
@@ -103,5 +106,64 @@ describe('权限实体', () => {
       isNullable: false,
       default: false,
     })
+  })
+})
+
+describe('员工角色关联实体', () => {
+  let assignment: EntityMetadata
+
+  beforeAll(async () => {
+    const db = new OfflineDataSource({
+      type: 'postgres',
+      entities: [DepartmentEntity, EmployeeEntity, RoleEntity, EmployeeRoleEntity],
+    })
+    await db.buildMappings()
+    assignment = db.getMetadata(EmployeeRoleEntity)
+  })
+
+  it('使用独立的 employee_roles 表', () => {
+    expect(assignment.tableName).toBe('employee_roles')
+  })
+
+  it.each([
+    ['employeeId', 'employee_id'],
+    ['roleId', 'role_id'],
+  ])('%s 映射到非空 UUID 列 %s', (property, name) => {
+    expect(assignment.findColumnWithPropertyName(property)).toMatchObject({
+      databaseName: name,
+      type: 'uuid',
+      isNullable: false,
+    })
+  })
+
+  it('员工和角色 ID 一起标识一条分配记录', () => {
+    expect(assignment.primaryColumns).toMatchObject([
+      { databaseName: 'employee_id', primaryKeyConstraintName: 'pk_employee_roles' },
+      { databaseName: 'role_id', primaryKeyConstraintName: 'pk_employee_roles' },
+    ])
+  })
+
+  it('员工可以兼任多个角色，同一个角色也可以分给多人', () => {
+    expect(uniqueKeys(assignment)).not.toContainEqual(['employee_id'])
+    expect(uniqueKeys(assignment)).not.toContainEqual(['role_id'])
+  })
+
+  it('两条外键复用主键列，分别指向员工和角色的 id', () => {
+    expect(assignment.columns.map((column) => column.databaseName).sort()).toEqual([
+      'employee_id',
+      'role_id',
+    ])
+    const keys = assignment.foreignKeys.map((key) => ({
+      columns: key.columnNames,
+      table: key.referencedEntityMetadata.tableName,
+      references: key.referencedColumnNames,
+    }))
+    expect(keys).toHaveLength(2)
+    expect(keys).toContainEqual({
+      columns: ['employee_id'],
+      table: 'employees',
+      references: ['id'],
+    })
+    expect(keys).toContainEqual({ columns: ['role_id'], table: 'roles', references: ['id'] })
   })
 })
