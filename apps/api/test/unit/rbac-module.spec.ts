@@ -1,8 +1,9 @@
-import { DataSource, type EntityMetadata } from 'typeorm'
+import { DataSource, type EntityMetadata, getMetadataArgsStorage } from 'typeorm'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 import { EmployeeRoleEntity } from '@/modules/rbac/employee-role.entity.js'
 import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
+import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
 
 // 只运行 TypeORM 的实体映射校验，不连接数据库。
@@ -165,5 +166,68 @@ describe('员工角色关联实体', () => {
       references: ['id'],
     })
     expect(keys).toContainEqual({ columns: ['role_id'], table: 'roles', references: ['id'] })
+  })
+})
+
+describe('角色权限关联实体', () => {
+  // 联合主键声明有误时，TypeORM 会终止构建。先分别检查各列，最后验证实际外键。
+  const storage = getMetadataArgsStorage()
+  const columns = storage.filterColumns(RolePermissionEntity)
+
+  it('导出 RolePermissionEntity', () => {
+    expect(RolePermissionEntity.name).toBe('RolePermissionEntity')
+  })
+
+  it('映射到 role_permissions 表', () => {
+    expect(storage.filterTables(RolePermissionEntity)).toMatchObject([{ name: 'role_permissions' }])
+  })
+
+  it.each([
+    ['roleId', 'role_id'],
+    ['permissionId', 'permission_id'],
+  ])('%s 映射到非空 UUID 列 %s', (property, name) => {
+    const column = columns.find((item) => item.propertyName === property)
+    expect(column?.options).toMatchObject({ type: 'uuid', name })
+    expect(column?.options.nullable).not.toBe(true)
+  })
+
+  it('只有角色和权限 ID 组成联合主键，两列共用一个约束名', () => {
+    const primary = columns.filter((column) => column.options.primary)
+    expect(primary.map((column) => column.options.name)).toEqual(['role_id', 'permission_id'])
+    expect(primary[0].options.primaryKeyConstraintName).toBe(
+      primary[1].options.primaryKeyConstraintName,
+    )
+  })
+
+  it('isRequired 映射到非空布尔列 is_required，默认允许撤销授权', () => {
+    const flag = columns.find((column) => column.propertyName === 'isRequired')
+    expect(flag?.options).toMatchObject({ name: 'is_required', type: 'boolean', default: false })
+    expect(flag?.options.nullable).not.toBe(true)
+  })
+
+  it('两条外键复用主键列，角色和权限各自都可以出现在多条授权里', async () => {
+    const db = new OfflineDataSource({
+      type: 'postgres',
+      entities: [RoleEntity, PermissionEntity, RolePermissionEntity],
+    })
+    await db.buildMappings()
+    const grant = db.getMetadata(RolePermissionEntity)
+    expect(grant.columns.map((column) => column.databaseName).sort()).toEqual([
+      'is_required',
+      'permission_id',
+      'role_id',
+    ])
+    expect(uniqueKeys(grant)).not.toContainEqual(['role_id'])
+    expect(uniqueKeys(grant)).not.toContainEqual(['permission_id'])
+    expect(grant.foreignKeys).toHaveLength(2)
+    for (const [column, target] of [
+      ['role_id', 'roles'],
+      ['permission_id', 'permissions'],
+    ]) {
+      const key = grant.foreignKeys.find((item) => item.columnNames[0] === column)
+      expect(key?.columnNames).toEqual([column])
+      expect(key?.referencedEntityMetadata.tableName).toBe(target)
+      expect(key?.referencedColumnNames).toEqual(['id'])
+    }
   })
 })
