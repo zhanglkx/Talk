@@ -1,10 +1,14 @@
+import { Test, type TestingModule } from '@nestjs/testing'
+import { getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm'
 import { DataSource, type EntityMetadata, getMetadataArgsStorage } from 'typeorm'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { OrganizationModule } from '@/modules/organization/organization.module.js'
 import { EmployeeRoleEntity } from '@/modules/rbac/employee-role.entity.js'
 import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
 import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
+import { apiWithoutDatabase } from '../support/http.js'
 
 // 只运行 TypeORM 的实体映射校验，不连接数据库。
 class OfflineDataSource extends DataSource {
@@ -107,6 +111,59 @@ describe('权限实体', () => {
       isNullable: false,
       default: false,
     })
+  })
+})
+
+describe('角色权限模块注册', () => {
+  let moduleRef: TestingModule
+
+  beforeAll(async () => {
+    // 模块注册出错时，仍能独立验证四个实体的映射。
+    const { RbacModule } = await import('@/modules/rbac/rbac.module.js')
+    moduleRef = await Test.createTestingModule({
+      imports: [
+        TypeOrmModule.forRoot({
+          type: 'postgres',
+          database: 'expense_test',
+          autoLoadEntities: true,
+          manualInitialization: true,
+        }),
+        OrganizationModule,
+        RbacModule,
+      ],
+    }).compile()
+  })
+
+  afterAll(async () => {
+    vi.unstubAllEnvs()
+    await moduleRef?.close()
+  })
+
+  for (const entity of [RoleEntity, PermissionEntity, EmployeeRoleEntity, RolePermissionEntity]) {
+    it(`RbacModule 注册 ${entity.name} 和对应的仓库`, () => {
+      const db = moduleRef.get(DataSource)
+      expect(db.options.entities).toContain(entity)
+      expect(moduleRef.get(getRepositoryToken(entity))).toBe(db.getRepository(entity))
+    })
+  }
+
+  it('组织与角色权限模块注册的实体能一起构建映射，各自对应独立的表', async () => {
+    // manualInitialization 会跳过元数据校验，能注入仓库仍可能缺少主键或关联目标。
+    const db = new OfflineDataSource(moduleRef.get(DataSource).options)
+    await db.buildMappings()
+    const tables = db.entityMetadatas.map((entity) => entity.tablePath)
+    expect(tables).toEqual([...new Set(tables)])
+  })
+
+  it('实际应用加载 RbacModule', async () => {
+    const { RbacModule } = await import('@/modules/rbac/rbac.module.js')
+    const builder = await apiWithoutDatabase()
+    const app = await builder.compile()
+    try {
+      expect(() => app.select(RbacModule)).not.toThrow()
+    } finally {
+      await app.close()
+    }
   })
 })
 

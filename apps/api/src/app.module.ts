@@ -7,6 +7,7 @@ import { ExpenseReportsModule } from '@/modules/expense-reports/expense-reports.
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
 import { OrganizationModule } from '@/modules/organization/organization.module.js'
 import { AuthModule } from '@/modules/auth/auth.module.js'
+import { RbacModule } from '@/modules/rbac/rbac.module.js'
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { AuthModule } from '@/modules/auth/auth.module.js'
     ExpenseTypesModule,
     ExpenseReportsModule,
     AuthModule,
+    RbacModule,
   ],
 })
 export class AppModule {}
