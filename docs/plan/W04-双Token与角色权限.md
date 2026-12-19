@@ -174,6 +174,17 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 从[报销类型接口](../../apps/api/src/modules/expense-types/expense-types.controller.ts)入手。假设王五是管理员，赵六兼任财务和管理员，只有管理员能新增报销类型。分两次从相同的初始数据出发，先试只撤销赵六的管理员角色，再试只撤销管理员的新增权限。分别指出哪张表的哪条记录变了，两人下次请求能否新增、能否继续查询填单所需的类型。第二种情况仅用来理解授权范围。
 
+**关联表约束。** 两张表只保存当前授权，各用两个外键组成一个联合主键，不另设 `id`。两列都不能为空，同一组合只能出现一次。`is_required` 不参与判重。
+
+| 关联表 | 联合主键 | 两列分别引用 |
+| --- | --- | --- |
+| `employee_roles` | `(employee_id, role_id)` | `employees.id`、`roles.id` |
+| `role_permissions` | `(role_id, permission_id)` | `roles.id`、`permissions.id` |
+
+**角色标识。** 后端用 `roles.code` 识别内置角色，禁止管理员修改 `EMPLOYEE` 和 `ADMIN` 的编码。`roles.name` 用于展示。编码和名称各自唯一，停用角色也参与唯一性检查。
+
+**权限标识。** 后端用 `permissions.code` 识别操作，`permissions.name` 用于展示。管理员从已有权限中为角色授权。
+
 **部门主管。** 部门的 `manager_id` 可为空，指定时核对员工存在、已启用且属于本部门。主管调离或停用时，在同一事务内清空原部门仍指向本人的主管设置。详见[主管设置评审](#s51-部门主管的设置)。
 
 | 设计项 | 评审时需要讲清楚的问题 |
@@ -943,3 +954,13 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-19 作者补充，停用时将该员工所有尚未撤销的会话的 `revoked_at` 设为当前时间，保留已撤销会话的原时间。评审建议与上述三张表的修改放在同一事务中。重新启用不清除撤销时间。[登录守卫](../../apps/api/src/modules/auth/auth.guard.ts#L83)和[续期服务](../../apps/api/src/modules/auth/auth.service.ts#L134)均检查会话的撤销状态，旧凭证应返回 401。
 
 在 `apps/api` 执行 `NODE_ENV=test ./node_modules/.bin/vitest run test/unit/auth-guard.spec.ts --reporter=dot`，守卫单测 30/30 通过。当前进程未提供 `TEST_DATABASE_URL`，未运行[已撤销会话的续期集成测试](../../apps/api/test/auth-service.integration-spec.ts#L332)。停用后重新启用的完整流程留到 S6.2 验证。
+
+### S5.1 角色编码与名称
+
+2026-12-19 作者选择用主键做表间关联，编码识别内置角色，编码和名称各自唯一。用 Node 在内存中对比，单独限制两列可拒绝同码异名、同名异码及复用停用角色名称，联合唯一会放行这三种情况。把 `ADMIN` 改为未占用的编码仍满足唯一约束，原关联仍在，按 `ADMIN` 已查不到该角色。后端需单独执行作者提出的内置编码保护规则。仅评审设计，未建表或验证接口。
+
+### S5.1 关联表主键评审
+
+2026-12-19 作者确认两张关联表都采用[联合主键方案](#s51-角色与权限设计)。参考 [PostgreSQL 多对多关系示例](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK)和 [TypeORM 联合主键](https://typeorm.io/docs/entity/entities/#primary-columns)。
+
+在 `apps/api` 用 Node 和项目安装的 TypeORM 离线构建示例映射，核对两组主键列均非空、四个外键分别引用对应表的 `id`。将 `is_required` 分别设为真和假，`getId()` 返回相同的角色与权限组合。未修改实体，未连库验证重复写入或外键约束。
