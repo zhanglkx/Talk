@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)已通过设计评审。当前为 [S5.2 权限校验](#s52-权限校验)，先核对角色、权限和两张关联表的实体映射。
+[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 实体映射](#s52-实体映射验收通过)已通过。当前进入 [S5.2 迁移与初始化](#s52-权限校验)，先核对测试库已有迁移，再生成并检查四张 RBAC 表的建表迁移。
 
 ## 目标与验收
 
@@ -1051,3 +1051,98 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - 用 Node 在内存中核对首次授权、重跑、交接、两名候选人依次申请的两种顺序及无效输入。已有管理员时不再授权，缺少账号、员工不存在或停用、管理员角色停用或缺少分配权限时均未写入。
 - 读取本周授权表推演王五和赵六的权限，12 项判断通过。两人原本都能查询和新增。只撤销赵六的管理员角色，只有王五能新增。另从初始状态撤销 `ADMIN` 的新增权限，两人都不能新增。两次都保留查询能力。
 - 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run test/unit/auth-guard.spec.ts test/unit/seed-data.spec.ts --reporter=dot`，现有守卫和演示名单单测 37/37 通过。新脚本、迁移和权限接口尚未实现，真实数据库并发和回滚未验证，进入 [S5.2](#s52-权限校验)。
+
+### S5.2 角色实体与模块注册初审
+
+2026-12-19 工作区初稿未通过，仍在[实体映射](#s52-权限校验)。只补充[角色实体与模块单测](../../apps/api/test/unit/rbac-module.spec.ts)，未改后端实现。
+
+- [角色实体](../../apps/api/src/modules/rbac/role.entity.ts#L3)的 UUID 主键正确。表名为 `role`，设计为 `roles`。必填的 `describe` 会阻碍按设计初始化，缺少默认启用的非空布尔列 `enabled`。`code` 和 `name` 均缺少单列唯一约束。
+- [RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L4) 未注册角色实体，离线装配时找不到 `RoleEntityRepository`。[AppModule](../../apps/api/src/app.module.ts#L30) 也未加载该模块。
+- 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --reporter=verbose`，176/183 通过。新增 8 项中 UUID 主键通过，以上 7 项失败。两个受评文件及新增测试的 oxlint 和 Prettier 检查通过。
+- 同目录草稿影响整体验证。`tsc --noEmit --incremental false -p tsconfig.json` 报 本地草稿 `PermissionGuard` 将 `canActivate` 拼为 `canActivat`。将实体临时转译后按[迁移数据源](../../apps/api/src/database/create-migration-data-source.ts#L14)离线扫描，四个 RBAC 实体都指向 `role`。单独验证[员工角色](../../apps/api/src/modules/rbac/employee-role.entity.ts#L3)和[角色权限](../../apps/api/src/modules/rbac/role-permission.entity.ts#L3)均报 `MissingPrimaryColumnError`。未连接数据库或运行迁移。
+
+### S5.2 角色实体与模块注册复验
+
+2026-12-19 [AppModule](../../apps/api/src/app.module.ts#L36) 已加载 `RbacModule`，守卫方法拼写也已修正。复跑上次失败的 7 项，应用加载通过，仍有 6 项失败，留在[实体映射](#s52-权限校验)。
+
+- [RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L7) 只注册了刷新凭证和会话实体。离线装配后查找 `RoleEntityRepository` 仍报 `UnknownElementException`。[RoleEntity](../../apps/api/src/modules/rbac/role.entity.ts#L3) 仍映射到 `role`，有额外的必填列 `describe`，缺少默认启用的 `enabled` 以及 `code`、`name` 各自的唯一约束。
+- 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --reporter=verbose`，API 单测 177/183 通过，其中[角色模块](../../apps/api/test/unit/rbac-module.spec.ts) 2/8 通过。`NODE_ENV=test ./node_modules/.bin/vitest run --config ./vitest.config.e2e.ts --reporter=dot` 通过 126/126。`tsc --noEmit --incremental false -p tsconfig.json` 及三个受评文件的 oxlint、Prettier 检查通过。
+- 离线复查迁移扫描，两个关联实体都映射到 `roles` 且仍缺主键，均报 `MissingPrimaryColumnError`。权限实体仍与角色实体共用 `role` 表名。未连接数据库或执行迁移。
+
+### S5.2 角色表名与仓库复验
+
+2026-12-19 上次失败的 6 项中，表名和仓库注册已通过。[RoleEntity](../../apps/api/src/modules/rbac/role.entity.ts#L3) 映射到 `roles`，主键为 `pk_roles`。[RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L10) 已提供角色仓库，AppModule 加载通过。仍有 4 项未通过，分别为额外的必填列 `describe`、缺少默认启用的 `enabled`、`code` 和 `name` 各自缺少唯一约束。
+
+新增[整组实体映射测试](../../apps/api/test/unit/rbac-module.spec.ts#L150)。单独构建角色映射成功，按模块实际注册列表构建时报 `MissingPrimaryColumnError`。[员工角色](../../apps/api/src/modules/rbac/employee-role.entity.ts#L3)与[角色权限](../../apps/api/src/modules/rbac/role-permission.entity.ts#L3)均映射到 `roles` 且缺少联合主键，[权限实体](../../apps/api/src/modules/rbac/permission.entity.ts#L3)仍指向 `role`。离线扫描迁移实体同样失败。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --reporter=verbose`，角色模块 4/9、API 全量 179/184 通过。`NODE_ENV=test ./node_modules/.bin/vitest run --config ./vitest.config.e2e.ts --reporter=dot` 通过 126/126。`tsc --noEmit --incremental false -p tsconfig.json` 及受评文件的 oxlint、Prettier 检查通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+2026-12-19 单独验证角色实体的修改示例。在 Vitest 中仅对内存里的 `RoleEntity` 增加编码和名称各自的唯一约束，并将必填的 `describe` 替换为默认启用的布尔列 `enabled`。[角色实体单测](../../apps/api/test/unit/rbac-module.spec.ts#L28) 6/6 通过，未运行其余 3 项模块测试。工作区实体文件保持原样，示例结果不计入工作区验收。
+
+### S5.2 角色实体复验通过
+
+2026-12-19 直接检查作者保存的 [RoleEntity](../../apps/api/src/modules/rbac/role.entity.ts#L3)。在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run test/unit/rbac-module.spec.ts -t '^角色实体'`，6/6 通过，包含上次失败的 4 项。离线核对 TypeORM 映射，`roles` 仅有四个非空列，主键为 `pk_roles`，`uq_roles_code` 和 `uq_roles_name` 各自约束一列，`enabled` 默认值为 `true`。
+
+全量 `vitest run --reporter=verbose` 通过 183/184，角色仓库及应用注册通过。唯一失败是[整组实体映射](../../apps/api/test/unit/rbac-module.spec.ts#L150)。离线复查确认两张关联表的实体仍指向 `roles` 且缺少联合主键。`vitest run --config ./vitest.config.e2e.ts` 通过 126/126，API 类型检查、受评文件 oxlint 和 Prettier 通过。未连接数据库或执行迁移。仍在 [S5.2 实体映射](#s52-权限校验)，下一项是权限实体。
+
+### S5.2 权限实体初审
+
+2026-12-19 新增[权限实体单测](../../apps/api/test/unit/rbac-module.spec.ts#L67)和权限仓库注册检查。仓库注册通过，工作区实体 4/6 通过。UUID 主键、编码单独唯一、名称非空和默认启用符合设计。[表名](../../apps/api/src/modules/rbac/permission.entity.ts#L3)应为 `permissions`，[核心权限标记](../../apps/api/src/modules/rbac/permission.entity.ts#L18)应由 `isCore` 映射到 `is_core`。建议约束名统一为 `uq_permissions_code` 和 `pk_permissions`。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --reporter=verbose`，188/191 通过。除上述两项外，[整组映射](../../apps/api/test/unit/rbac-module.spec.ts#L150)仍因关联实体缺少主键失败。另用 Vitest 在内存中仅替换表名和核心权限标记的属性名、列名，权限实体 6/6 通过。没有改动实体文件。
+
+`vitest run --config ./vitest.config.e2e.ts` 通过 126/126，API 类型检查和受评文件的 oxlint、Prettier 通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 权限实体复验通过
+
+2026-12-19 在 `apps/api` 对作者保存的 [PermissionEntity](../../apps/api/src/modules/rbac/permission.entity.ts#L3) 运行 `NODE_ENV=test ./node_modules/.bin/vitest run test/unit/rbac-module.spec.ts -t '^权限实体'`，6/6 通过。上次失败的表名和属性映射均已修正，`isCore` 映射到 `permissions.is_core`。离线核对五列均非空，`enabled` 默认开启，`is_core` 默认关闭。主键为 `pk_permissions`，`uq_permissions_code` 单独约束 `code`。
+
+`vitest run --reporter=verbose` 通过 190/191，权限仓库注册通过。唯一失败是[整组映射](../../apps/api/test/unit/rbac-module.spec.ts#L150)。离线复查确认两张关联表的实体仍指向 `roles` 且缺少联合主键。`vitest run --config ./vitest.config.e2e.ts` 通过 126/126，API 类型检查及受评文件的 oxlint、Prettier 通过。未连接数据库或执行迁移。仍在 [S5.2 实体映射](#s52-权限校验)，下一项是[员工角色关联实体](../../apps/api/src/modules/rbac/employee-role.entity.ts#L3)。
+
+### S5.2 员工角色关联实体初审
+
+2026-12-19 新增[员工角色关联实体单测](../../apps/api/test/unit/rbac-module.spec.ts#L170)和仓库注册检查。仓库注册通过，实体测试 2/5 通过。`employeeId` 和 `roleId` 均映射到预期的非空 UUID 列。[EmployeeRoleEntity](../../apps/api/src/modules/rbac/employee-role.entity.ts#L3) 仍指向角色表 `roles`，应改为 `employee_roles`。两列缺少联合主键，TypeORM 在检查外键和整组实体映射时均报 `MissingPrimaryColumnError`。
+
+关闭 Vitest 模块缓存后仅在内存里试验。改正表名并将两列设为联合主键后，4/5 通过，TypeORM 识别到 0 条外键。再让两条关联分别复用 `employee_id` 和 `role_id`，指向 `employees.id` 和 `roles.id`，5/5 通过，表中仍只有两列。实体文件未修改，试验结果不计入工作区验收。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot`，工作区单测 193/197 通过。失败项为表名、联合主键、外键和[整组实体映射](../../apps/api/test/unit/rbac-module.spec.ts#L150)。`vitest run --config ./vitest.config.e2e.ts` 通过 126/126，API 类型检查和受评文件的 oxlint、Prettier 通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 员工角色关联实体复验通过
+
+2026-12-19 作者已改正表名并声明联合主键，复测 4/5 通过，未识别到外键。受托补全 [EmployeeRoleEntity](../../apps/api/src/modules/rbac/employee-role.entity.ts#L5)，将联合主键命名为 `pk_employee_roles`，员工和角色两条外键分别复用主键中的一列。[实体单测](../../apps/api/test/unit/rbac-module.spec.ts#L170)改为检查 TypeORM 构建后的映射，补充了两列都不能单独唯一的检查。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts -t '^员工角色关联实体' --reporter=dot`，6/6 通过。确认仅有两个非空 UUID 列，分别引用 `employees.id` 和 `roles.id`。全量单测 197/198 通过，整组映射仍因[角色权限关联实体](../../apps/api/src/modules/rbac/role-permission.entity.ts#L3)缺少主键失败。`vitest run --no-fsModuleCache --config ./vitest.config.e2e.ts --reporter=dot` 通过 126/126，API 类型检查、改动文件的 oxlint 和 Prettier 通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 角色权限关联实体初审
+
+2026-12-19 增加[角色权限关联实体单测](../../apps/api/test/unit/rbac-module.spec.ts#L229)和仓库注册检查。在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts -t '^角色权限关联实体' --reporter=dot`，实体测试 3/7 通过。两个非空 UUID 列和默认关闭的 `is_required` 正确。仓库注册通过。[第 17 行](../../apps/api/src/modules/rbac/role-permission.entity.ts#L17)的主键约束名比第 10 行多了空格和字母 d，导致 TypeORM 中止外键和整组映射检查。两列应共用一个约束名，建议用 `pk_role_permissions`。表名应为 `role_permissions`，类名应为 `RolePermissionEntity`，同步更新 [RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L3) 的引用。
+
+仅在内存中统一主键约束名后，主键和外键检查 2/2 通过，确认两条外键引用 `roles.id` 和 `permissions.id`，没有多余的列。再模拟修正表名、类名和模块引用，RBAC 单测 31/31 通过。未修改业务文件，模拟结果不计入工作区验收。
+
+实际工作区 `vitest run --no-fsModuleCache --reporter=dot` 通过 201/206，除实体的 4 项外，整组映射仍失败。`vitest run --no-fsModuleCache --config ./vitest.config.e2e.ts --reporter=dot` 通过 126/126。API 类型检查、受评文件的 oxlint 和 Prettier 通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 角色权限关联实体复验
+
+2026-12-19 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts --reporter=verbose`，角色权限关联实体 6/7、RBAC 模块 30/31 通过。上次失败的表名、联合主键、外键和整组映射均已通过。`role_permissions` 只有三列，两个 UUID 外键共用主键约束 `pk_role_permissions`，`is_required` 非空且默认为 `false`，不参与判重。
+
+工作区 `vitest run --no-fsModuleCache --reporter=dot` 通过 205/206。唯一失败是[导出名称检查](../../apps/api/test/unit/rbac-module.spec.ts#L234)，[实体类](../../apps/api/src/modules/rbac/role-permission.entity.ts#L6)和 [RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L3) 仍使用 `RolePerssionEntity`。仅在内存中将类名和两处引用改为 `RolePermissionEntity`，全量单测 206/206 通过。未修改业务代码，模拟结果不计入验收。
+
+`vitest run --no-fsModuleCache --config ./vitest.config.e2e.ts --reporter=dot` 通过 126/126，API 类型检查和受评文件的 oxlint、Prettier 通过。未连接数据库或执行迁移，仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 角色权限关联实体通过，模块引用待更新
+
+2026-12-19 将 [RBAC 单测](../../apps/api/test/unit/rbac-module.spec.ts#L117)中的模块加载放到注册检查中，避免模块错误阻止实体单测运行。在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts -t '^角色权限关联实体' --reporter=dot`，7/7 通过。[RolePermissionEntity](../../apps/api/src/modules/rbac/role-permission.entity.ts#L6) 已正确导出，四个实体的独立映射检查共 25/25 通过。
+
+[RbacModule 的导入](../../apps/api/src/modules/rbac/rbac.module.ts#L3)和[仓库注册](../../apps/api/src/modules/rbac/rbac.module.ts#L13)仍使用旧拼写 `RolePerssionEntity`。`tsc --noEmit --incremental false -p tsconfig.json` 报 TS2724，Nest 加载模块失败。`vitest run --no-fsModuleCache --reporter=dot` 通过 200 项，模块注册的 6 项因初始化失败跳过。`vitest run --no-fsModuleCache --config ./vitest.config.e2e.ts --reporter=dot` 通过 73 项，3 个测试文件初始化失败，53 项跳过。受评文件的 oxlint 和 Prettier 通过。
+
+仅在内存中将模块的两处引用改成 `RolePermissionEntity` 后，TypeScript 检查通过，单测 206/206、接口测试 126/126 通过。未修改业务文件，未连接数据库或执行迁移，模拟结果不计入验收。仍在 [S5.2 实体映射](#s52-权限校验)。
+
+### S5.2 实体映射验收通过
+
+2026-12-19 复验基于 `7a1a240` 的未提交工作区。[RbacModule](../../apps/api/src/modules/rbac/rbac.module.ts#L3) 的导入和仓库注册均已使用 `RolePermissionEntity`。直接运行工作区代码，四个仓库、应用加载和整组实体映射均通过。四张表的列、唯一约束、两组联合主键和四个外键符合设计，关联没有多生成 ID 列。
+
+在 `apps/api` 使用 `NODE_ENV=test`、`vitest run --no-fsModuleCache` 复验。[RBAC 单测](../../apps/api/test/unit/rbac-module.spec.ts) 31/31、全量单测 206/206、`--config ./vitest.config.e2e.ts` 接口测试 126/126 通过。上次因模块加载失败跳过的 6 项单测和 53 项接口测试全部通过。`tsc --noEmit --incremental false -p tsconfig.json` 及实体、模块、相关测试的 oxlint 和 Prettier 检查通过。
+
+2026-12-19 用 `git archive` 分别导出四次提交的 API 源码和测试，在各自的 `apps/api` 目录运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts`。`4e24257` 通过 12/12，`6498e88` 通过 18/18，`835a621` 通过 25/25，`e315674` 通过 31/31。在 `e315674` 复跑全量单测 206/206、接口测试 126/126，类型检查和 `oxlint --type-aware src/ test/` 通过。以上验证不依赖本地权限守卫、装饰器或服务草稿。
+
+当前终端未提供 `TEST_DATABASE_URL`，本次未连接数据库，未生成或执行迁移。进入[迁移与初始化](#s52-权限校验)。先在本机 `expense_test` 核对已有迁移状态，再检查新迁移的建表、约束和回退范围。内置授权、已有启用员工补齐 `EMPLOYEE` 及实际数据库行为待验证。
