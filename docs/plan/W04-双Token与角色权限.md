@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 实体映射](#s52-实体映射验收通过)已通过。当前进入 [S5.2 迁移与初始化](#s52-权限校验)，先核对测试库已有迁移，再生成并检查四张 RBAC 表的建表迁移。
+[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 实体映射](#s52-实体映射验收通过)已通过。[RBAC 迁移](#s52-角色权限迁移通过)已在本机测试库执行。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)，接下来处理演示员工的基础角色和首位管理员授权。
 
 ## 目标与验收
 
@@ -1146,3 +1146,15 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-19 用 `git archive` 分别导出四次提交的 API 源码和测试，在各自的 `apps/api` 目录运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/rbac-module.spec.ts`。`4e24257` 通过 12/12，`6498e88` 通过 18/18，`835a621` 通过 25/25，`e315674` 通过 31/31。在 `e315674` 复跑全量单测 206/206、接口测试 126/126，类型检查和 `oxlint --type-aware src/ test/` 通过。以上验证不依赖本地权限守卫、装饰器或服务草稿。
 
 当前终端未提供 `TEST_DATABASE_URL`，本次未连接数据库，未生成或执行迁移。进入[迁移与初始化](#s52-权限校验)。先在本机 `expense_test` 核对已有迁移状态，再检查新迁移的建表、约束和回退范围。内置授权、已有启用员工补齐 `EMPLOYEE` 及实际数据库行为待验证。
+
+### S5.2 角色权限迁移通过
+
+2026-12-19 受托生成并执行[第七条迁移](../../apps/api/src/database/migrations/1797692419263-CreateRbacTables.ts)。用 `brew services run postgresql@18` 启动本机 PostgreSQL 18，在 `NODE_ENV=test` 下显式指定本机 `expense_test`。通过 API 的 `migration:show` 核对实际基线为 4/6，先用 `migration:run` 补齐已提交的会话表和首次改密字段两条迁移。确认 6/6 后用 `migration:generate src/database/migrations/CreateRbacTables` 生成建表迁移，补入内置授权和存量员工的基础角色。执行前仅这一条待迁移。
+
+执行 `migration:run` 后，`migration:show` 显示 7/7 已执行，`migration:generate src/database/migrations/CreateRbacTables --check` 未发现结构差异。只读核对四张新表、两个联合主键、四个外键和三个唯一约束。内置角色为 `EMPLOYEE`、`FINANCE`、`ADMIN`。共 6 项权限和 6 条初始授权，含[报销类型的五项操作](#s51-角色与权限设计)和分配角色权限 `role:assign`。仅 `EMPLOYEE` 的类型查询和 `ADMIN` 的角色分配标记为必需授权。
+
+迁移前后测试库业务表均有 0 名员工、0 张草稿。新增的[隔离迁移测试](../../apps/api/test/rbac-migration.integration-spec.ts)在事务内新建独立 schema，验证空库初始化、已有员工升级、回退和再次升级。仅启用员工获得 `EMPLOYEE`，停用员工跳过，两名员工记录和两张草稿归属保持不变。重复分配同一权限被联合主键拒绝，给不存在的员工授权被外键拒绝。
+
+`pnpm --filter @xinghe/api run test:integration` 重跑迁移时没有待执行项，数据库集成测试 163/163 通过。API 单测 206/206、HTTP 接口测试 126/126 通过，API 构建、类型检查及新增文件的 oxlint、Prettier 检查通过。本次未运行演示 Seed，未指定管理员。下一项是创建员工时同步分配基础角色，并验证首位管理员初始化、并发重跑和失败回滚。
+
+2026-12-20 提交前，在不含权限守卫、装饰器和服务草稿的独立副本中复验。用 `psql` 核对本机 `expense_test` 的 7 条迁移与源码一致。在 `apps/api` 以 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，分别使用默认、`vitest.config.e2e.ts` 和 `vitest.config.integration.ts` 配置，单测 206/206、接口测试 126/126、数据库集成测试 163/163 通过，其中角色权限迁移 4/4 通过。Nest 构建、类型检查、oxlint 和新增文件的 Prettier 检查通过。首位管理员初始化仍待验证。
