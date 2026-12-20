@@ -1,10 +1,11 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
 import { DataSource, type DataSourceOptions } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
+import { initAdmin } from '@/database/init-admin.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
-import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
+import { demoAdminUid, demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployeeRoles } from '@/database/seed-employee-roles.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
@@ -35,6 +36,7 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
   const fixture = new DataSource(options)
   const script = new DataSource(options)
   const password = () => randomBytes(24).toString('base64url')
+  const firstAdmin = demoEmployees[demoAdminUid]
   let created = false
 
   beforeAll(async () => {
@@ -142,5 +144,76 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
     expect(rows.filter((row) => row.roleId === employee)).toHaveLength(50)
     expect(rows).toContainEqual({ employeeId: demoEmployees.bob.id, roleId: finance })
     expect(rows.some((row) => row.employeeId === outsider.id)).toBe(false)
+  })
+
+  it('管理员角色停用或缺少必需授权时拒绝初始化', async () => {
+    await prepareEmployees([firstAdmin])
+    const admin = await roleId('ADMIN')
+    const grant = () => fixture.transaction((manager) => initAdmin(manager, firstAdmin.uid))
+    await fixture.manager.update(RoleEntity, admin, { enabled: false })
+    await expect(grant()).rejects.toThrow('ADMIN')
+    await fixture.manager.update(RoleEntity, admin, { enabled: true })
+    await fixture.manager.update(RolePermissionEntity, { roleId: admin }, { isRequired: false })
+    await expect(grant()).rejects.toThrow('role:assign')
+    expect(await assignments()).toEqual([])
+  })
+
+  it('首位管理员必须明确指定且存在、启用，不自动改授其他人', async () => {
+    await prepareEmployees([{ ...firstAdmin, enabled: false }, demoEmployees.alice])
+    for (const uid of ['', randomUUIDv7(), firstAdmin.uid]) {
+      await expect(fixture.transaction((manager) => initAdmin(manager, uid))).rejects.toThrow(
+        '首位管理员',
+      )
+    }
+    expect(await assignments()).toEqual([])
+  })
+
+  it('停用员工残留的 ADMIN 关联不算可用管理员', async () => {
+    const disabled = { ...demoEmployees.bob, enabled: false }
+    await prepareEmployees([firstAdmin, disabled])
+    const admin = await roleId('ADMIN')
+    await fixture.manager.insert(EmployeeRoleEntity, { employeeId: disabled.id, roleId: admin })
+
+    await expect(
+      fixture.transaction((manager) => initAdmin(manager, firstAdmin.uid)),
+    ).resolves.toBe(true)
+    expect(
+      await fixture.manager.existsBy(EmployeeRoleEntity, {
+        employeeId: firstAdmin.id,
+        roleId: admin,
+      }),
+    ).toBe(true)
+    expect(
+      await fixture.manager.existsBy(EmployeeEntity, { id: disabled.id, enabled: false }),
+    ).toBe(true)
+  })
+
+  it('并发指定不同账号时，第二个事务等待第一个提交后跳过授权', async () => {
+    await prepareEmployees([demoEmployees.alice, demoEmployees.bob])
+    let second: Promise<boolean> | undefined
+    try {
+      await fixture.transaction(async (manager) => {
+        expect(await initAdmin(manager, demoEmployees.alice.uid)).toBe(true)
+        const [holder] = await manager.query<{ pid: number }[]>('SELECT pg_backend_pid() AS pid')
+        second = fixture.transaction((other) => initAdmin(other, demoEmployees.bob.uid))
+        // 确认两个事务真的重叠，避免顺序执行也能通过。
+        await vi.waitFor(
+          async () => {
+            const waiting = await fixture.query(
+              'SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))',
+              [holder.pid],
+            )
+            expect(waiting).toHaveLength(1)
+          },
+          { timeout: 2500, interval: 15 },
+        )
+      })
+    } finally {
+      if (second) await Promise.allSettled([second])
+    }
+    expect(await second).toBe(false)
+    expect(await assignments()).toEqual([
+      { employeeId: demoEmployees.alice.id, roleId: await roleId('ADMIN') },
+    ])
   })
 })

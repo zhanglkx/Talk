@@ -106,3 +106,6 @@ export const demoEmployees: Readonly<Record<string, DemoEmployee>> = {
     507: '杜晨曦',
   }),
 }
+
+// 固定指定一名演示员工，调整名单顺序或部门不会改变首位管理员人选。
+export const demoAdminUid = demoEmployees.emp501.uid
