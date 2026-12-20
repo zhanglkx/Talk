@@ -6,6 +6,7 @@ import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migration
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
 import { demoAdminUid, demoDepartments, demoEmployees } from '@/database/seed-data.js'
+import { seedDemoData } from '@/database/seed-demo-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployeeRoles } from '@/database/seed-employee-roles.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
@@ -121,6 +122,23 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
     }
   })
 
+  it('两个 Seed 同时运行只初始化 50 名员工和 51 条分配，重跑结果不变', async () => {
+    const results = await Promise.all([
+      seedDemoData(fixture, password()),
+      seedDemoData(fixture, password()),
+    ])
+    expect(results.filter((result) => result.adminGranted)).toHaveLength(1)
+    expect(await fixture.manager.count(EmployeeEntity)).toBe(50)
+    const employee = await roleId('EMPLOYEE')
+    const admin = await roleId('ADMIN')
+    const before = await assignments()
+    expect(before).toHaveLength(51)
+    expect(before.filter((row) => row.roleId === employee)).toHaveLength(50)
+    expect(before).toContainEqual({ employeeId: firstAdmin.id, roleId: admin })
+    await expect(seedDemoData(fixture, password())).resolves.toMatchObject({ adminGranted: false })
+    expect(await assignments()).toEqual(before)
+  }, 30000)
+
   it('已有 40 条基础角色时只补 10 条，保留财务角色，名单外的员工不受影响', async () => {
     await prepareEmployees()
     const employee = await roleId('EMPLOYEE')
@@ -144,6 +162,54 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
     expect(rows.filter((row) => row.roleId === employee)).toHaveLength(50)
     expect(rows).toContainEqual({ employeeId: demoEmployees.bob.id, roleId: finance })
     expect(rows.some((row) => row.employeeId === outsider.id)).toBe(false)
+  })
+
+  it('交接后重跑不恢复原管理员的权限，停用员工也不补角色', async () => {
+    await prepareEmployees()
+    await seedDemoData(fixture, password())
+    const admin = await roleId('ADMIN')
+    const successor = {
+      ...demoEmployees.bob,
+      id: randomUUIDv7(),
+      uid: randomUUIDv7(),
+      passwordHash: password(),
+    }
+    await fixture.manager.insert(EmployeeEntity, successor)
+    await fixture.manager.insert(EmployeeRoleEntity, { employeeId: successor.id, roleId: admin })
+    await fixture.manager.delete(EmployeeRoleEntity, { employeeId: firstAdmin.id, roleId: admin })
+    const afterHandover = await assignments()
+    await seedDemoData(fixture, password())
+    expect(await assignments()).toEqual(afterHandover)
+
+    await fixture.manager.update(EmployeeEntity, firstAdmin.id, { enabled: false })
+    await fixture.manager.delete(EmployeeRoleEntity, { employeeId: firstAdmin.id })
+    const afterDisable = await assignments()
+    await seedDemoData(fixture, password())
+    expect(await assignments()).toEqual(afterDisable)
+    expect(
+      await fixture.manager.existsBy(EmployeeEntity, { id: firstAdmin.id, enabled: false }),
+    ).toBe(true)
+  })
+
+  it('基础角色停用时报错，不尝试授予管理员', async () => {
+    await prepareEmployees()
+    await fixture.manager.update(RoleEntity, { code: 'EMPLOYEE' }, { enabled: false })
+    await expect(seedDemoData(fixture, password())).rejects.toThrow('EMPLOYEE')
+    expect(await assignments()).toEqual([])
+  })
+
+  it('分配角色权限停用时，撤销本次新增的部门、员工和基础角色', async () => {
+    const department = demoDepartments.administration.id
+    await prepareEmployees(
+      Object.values(demoEmployees).filter((employee) => employee.departmentId !== department),
+    )
+    await fixture.manager.delete(DepartmentEntity, department)
+    await fixture.manager.update(PermissionEntity, { code: 'role:assign' }, { enabled: false })
+    const before = await fixture.manager.find(EmployeeEntity, { order: { id: 'ASC' } })
+    await expect(seedDemoData(fixture, password())).rejects.toThrow('role:assign')
+    expect(await fixture.manager.find(EmployeeEntity, { order: { id: 'ASC' } })).toEqual(before)
+    expect(await fixture.manager.existsBy(DepartmentEntity, { id: department })).toBe(false)
+    expect(await assignments()).toEqual([])
   })
 
   it('管理员角色停用或缺少必需授权时拒绝初始化', async () => {
