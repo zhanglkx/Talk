@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 实体映射](#s52-实体映射验收通过)已通过。[RBAC 迁移](#s52-角色权限迁移通过)已在本机测试库执行。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)，接下来处理演示员工的基础角色和首位管理员授权。
+[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)，下一项是正式环境独立的首位管理员初始化命令。
 
 ## 目标与验收
 
@@ -208,7 +208,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 **升级已有员工账号。** 作者选择在迁移（Migration）中为已有的启用员工补齐 `EMPLOYEE`。迁移先确保该角色存在，再按原员工 ID 补齐 `employee_roles` 中缺少的关联。停用账号跳过，员工记录和草稿申请人保持不变。正式环境升级不运行演示 Seed。空库迁移时没有员工可补，后续创建账号时同步分配基础角色，包括 Seed 新增的演示员工。
 
-**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed.ts#L10) 在员工初始化后指定首位管理员。正式环境由部署人员在迁移后单独运行初始化脚本，通过 `--uid` 指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L7)。计划命令为 `pnpm init:admin --uid <员工账号>`，尚未实现。正式环境不导入演示数据。空库需先有一名启用员工，脚本只授权，不创建或启用账号。
+**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed-demo-data.ts#L24) 在员工初始化后处理[指定的演示管理员](../../apps/api/src/database/seed-data.ts#L111)。正式环境由部署人员在迁移后单独运行初始化脚本，通过 `--uid` 指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L6)。计划命令为 `pnpm init:admin --uid <员工账号>`，尚未实现。正式环境不导入演示数据。空库需先有一名启用员工，脚本只授权，不创建或启用账号。
 
 两种入口共用同一条规则。可用管理员指账号启用、拥有生效的 `ADMIN` 角色且能分配角色的员工。
 
@@ -1158,3 +1158,15 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 `pnpm --filter @xinghe/api run test:integration` 重跑迁移时没有待执行项，数据库集成测试 163/163 通过。API 单测 206/206、HTTP 接口测试 126/126 通过，API 构建、类型检查及新增文件的 oxlint、Prettier 检查通过。本次未运行演示 Seed，未指定管理员。下一项是创建员工时同步分配基础角色，并验证首位管理员初始化、并发重跑和失败回滚。
 
 2026-12-20 提交前，在不含权限守卫、装饰器和服务草稿的独立副本中复验。用 `psql` 核对本机 `expense_test` 的 7 条迁移与源码一致。在 `apps/api` 以 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，分别使用默认、`vitest.config.e2e.ts` 和 `vitest.config.integration.ts` 配置，单测 206/206、接口测试 126/126、数据库集成测试 163/163 通过，其中角色权限迁移 4/4 通过。Nest 构建、类型检查、oxlint 和新增文件的 Prettier 检查通过。首位管理员初始化仍待验证。
+
+### S5.2 演示数据初始化通过
+
+2026-12-20 受托实现 [Seed 事务](../../apps/api/src/database/seed-demo-data.ts#L10)。同一 schema 的并发初始化依次执行。部门和员工初始化后，[基础角色分配](../../apps/api/src/database/seed-employee-roles.ts#L7)只查询演示名单中已启用员工的 ID，利用联合主键批量跳过已存在的关联。[首位管理员授权](../../apps/api/src/database/init-admin.ts#L8)先锁定管理员角色并核对必需授权，再检查全系统是否已有可用管理员。已有接任者时跳过，授权失败时整批回滚。
+
+在本机 `expense_test` 的独立 schema 运行[初始化集成测试](../../apps/api/test/seed.integration-spec.ts)，10/10 通过。验证已有 40 条基础角色时仅补 10 条，保留其他角色，跳过停用员工和名单外员工。两次并发初始化只产生一名管理员，交接后重跑不会恢复旧授权。缺少有效的角色分配权限时，新增部门、员工和基础角色一起回滚。
+
+运行 `pnpm --filter @xinghe/api run build` 后，在临时 schema 回放 7 条迁移，通过交互式终端两次运行 `node dist/database/seed.js`。两次结果均为 4 个部门、50 名员工、51 条角色分配，只有第一次新增管理员。输入未回显，已清理测试 schema。公共业务表中员工和角色分配仍为 0 条。
+
+在 `apps/api` 使用 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，默认配置下单测 206/206、`vitest.config.e2e.ts` 接口测试 126/126、`vitest.config.integration.ts` 数据库集成测试 172/172 通过。API 类型检查、改动文件的 oxlint 和 Prettier 通过。全量 oxlint 在未改动的权限守卫草稿中报告 3 个未使用项。正式环境的独立命令尚未实现或验证。
+
+2026-12-20 用 `git archive` 分别导出三次功能提交，在各自的 `apps/api` 目录中执行类型检查，并在本机 `expense_test` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --config ./vitest.config.integration.ts test/seed.integration-spec.ts`。基础角色补齐 `476ad77` 通过 2/2，首位管理员授权 `8443bad` 通过 6/6，演示初始化事务 `3ea43ac` 通过 10/10，三次类型检查均通过。排除三个未接入的权限草稿后，完整提交范围的构建、全量 oxlint 和上述三组回归测试均通过。

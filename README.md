@@ -50,18 +50,20 @@
    pnpm dev
    ```
 
-4. 打开[登录页](http://localhost:5173/login)。登录后进入报销单列表，顶栏应显示「API 已连接」。新建的开发库没有员工，迁移只创建表结构。需要演示账号时，按下方步骤单独启动验收环境。
+4. 打开[登录页](http://localhost:5173/login)。登录后进入报销单列表，顶栏应显示「API 已连接」。迁移会初始化内置角色和权限，新建的开发库仍然没有员工。需要演示账号时，按下方步骤单独启动验收环境。
 
 ### 用两名演示员工验收登录
 
 演示数据只写入本机专用库 `expense_test`。`pnpm dev` 会把 API 设为开发模式。验收时使用下面的 API 启动方式，避免两个 API 同时占用同一个端口。
 
-1. 准备好本机的 `expense_test`，在同一终端设置指向它的 `TEST_DATABASE_URL`。首次使用时运行下面两条命令。初始化时按提示输入演示密码，输入不会回显。重复初始化只补缺失员工，保留已有员工的密码和启用状态。
+1. 准备好本机的 `expense_test`，在同一终端设置指向它的 `TEST_DATABASE_URL`。首次使用时运行下面两条命令。初始化时按提示输入演示密码，输入不会回显。重复运行会补齐缺少的演示员工和启用演示员工的 `EMPLOYEE` 角色，保留已有密码、启用状态和其他角色。
 
    ```sh
    NODE_ENV=test pnpm --filter @xinghe/api run migration:run
    pnpm --filter @xinghe/api run seed:test
    ```
+
+   没有可用管理员时，Seed 会给[演示名单](apps/api/src/database/seed-data.ts)中由 `demoAdminUid` 指定的员工追加 `ADMIN`。空库首次运行后有 50 名员工、51 条角色分配。管理员交接后重跑会保留现任管理员。需要首次授权时，如果指定员工已停用或必需权限配置异常，本次初始化会整体回滚。
 
 2. 在该终端设置临时的 `JWT_SECRET`、`JWT_REFRESH_SECRET` 和 `JWT_EXPIRES_IN`，要求同上。测试模式不加载开发配置文件。启动 API。
 
