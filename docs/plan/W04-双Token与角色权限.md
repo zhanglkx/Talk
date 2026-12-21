@@ -1192,3 +1192,37 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 本机 `expense_test` 临时 schema 回放 7 条迁移后，用 `NODE_ENV=test` 从根目录实际执行 `pnpm init:admin`，7/7 符合预期。首次授权、同账号重跑和换人重跑均返回 0，最终只有指定员工新增一条管理员分配。缺少账号、重复指定、员工停用、提交时外键检查失败均返回 1，核对错误原因和角色分配，未留下失败写入。员工记录和基础角色保持不变，已清理临时 schema。
 
 在 `apps/api` 以测试环境执行 `vitest run --no-fsModuleCache`，单测 216/216 通过。追加 `--config ./vitest.config.integration.ts test/seed.integration-spec.ts test/rbac-migration.integration-spec.ts`，相关集成测试 18/18 通过。两个配置文件的 Prettier 检查和 `git diff --check` 通过。未运行会升级公共表的全量集成命令，`public` 仍有 6 条迁移和 50 名员工。未连接正式环境。
+
+### S5.2 权限查询初审
+
+2026-12-21 [权限查询草稿](../../apps/api/src/modules/rbac/permission.service.ts#L15)未通过。员工与角色关联、员工 ID 和角色启用条件正确，但未核对角色授权、权限编码及启用状态。查询结果被丢弃，事务固定返回数字 `1`，[守卫](../../apps/api/src/modules/rbac/permission.guard.ts#L33)会将其视为允许。暂不接入报销类型接口。
+
+在 `apps/api` 以 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，单测 221/221 通过，含使用模拟权限服务的[守卫单测](../../apps/api/test/unit/permission-guard.spec.ts) 5/5。指定本机 `expense_test`，追加 `--config ./vitest.config.integration.ts test/permission-service.integration-spec.ts`，临时 schema 中的[权限查询集成测试](../../apps/api/test/permission-service.integration-spec.ts#L87) 0/8 通过。普通员工、管理员、无角色关联、撤权及停用场景均收到数字 `1`。实际接口拦截尚未验证。
+
+`tsc --noEmit --incremental false -p tsconfig.json` 因返回值类型错误 TS2322 失败。受评文件 Prettier 通过，oxlint 报 7 条未使用或不可达代码警告。仍在 S5.2 第 3 步，先补齐权限查询并复验。
+
+### S5.2 权限查询复验
+
+2026-12-21 [权限查询](../../apps/api/src/modules/rbac/permission.service.ts#L15)已去掉显式事务，返回值从数字 `1` 改为固定的 `true`。类型检查通过，权限判断仍未通过。查询只检查是否有启用的角色，未使用传入的权限编码，也未返回查询结果。
+
+在 `apps/api` 以 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，单测 221/221 通过。指定本机 `expense_test`，追加 `--config ./vitest.config.integration.ts test/permission-service.integration-spec.ts`，临时 schema 中的[权限查询集成测试](../../apps/api/test/permission-service.integration-spec.ts#L87) 2/8 通过。仅预期允许的两项通过，员工新增、无角色关联、撤销个人角色、撤销角色授权、停用权限和停用角色均错误返回 `true`。受评文件 Prettier 通过，oxlint 报 6 条警告。仍在 S5.2 第 3 步，接口尚未接入验证。
+
+### S5.2 权限查询复验通过
+
+2026-12-21 受托补齐[权限查询](../../apps/api/src/modules/rbac/permission.service.ts#L14)。按当前员工、启用角色、角色授权及启用的权限编码判断，返回数据库的存在性检查结果。用本机 `expense_test` 的临时 schema 复跑原有用例，8/8 通过。补充财务员工只有查询权限、两个角色都授予查询权限后撤掉额外授权的场景，[集成测试](../../apps/api/test/permission-service.integration-spec.ts#L87) 10/10 通过。
+
+在 `apps/api` 以 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，单测 221/221 通过。连库时追加 `--config ./vitest.config.integration.ts test/permission-service.integration-spec.ts`。类型检查、`nest build` 和相关文件 Prettier 检查通过。oxlint 仍提示[权限守卫](../../apps/api/src/modules/rbac/permission.guard.ts#L42)有一行重复返回。仍在 S5.2 第 3 步，报销类型接口尚未接入守卫，实际请求的拒绝响应和撤权效果待验证。
+
+### S5.2 权限模块注册与导出初审
+
+2026-12-21 未通过。[报销类型模块](../../apps/api/src/modules/expense-types/expense-types.module.ts#L9)已正确导入角色权限模块。[角色权限模块](../../apps/api/src/modules/rbac/rbac.module.ts#L20)误把权限实体注册为服务，缺少 `PermissionService` 的注册和导出，Nest 无法创建守卫。[权限守卫](../../apps/api/src/modules/rbac/permission.guard.ts#L29)会拒绝没有权限声明的请求，全局启用会误拦登录和草稿。
+
+补充[跨模块注入测试](../../apps/api/test/unit/rbac-module.spec.ts#L163)，两组报销类型接口测试共用[离线数据源配置](../../apps/api/test/support/offline-typeorm.ts)。在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，单测 215 通过、1 失败、6 跳过。根目录运行 `pnpm --filter @xinghe/api run test:e2e`，33 通过，5 组因缺少权限服务启动失败，93 项跳过。类型检查和 Prettier 通过。oxlint 提示权限服务有未使用的导入、守卫有重复返回。
+
+仅在 Vitest 进程内对照验证。只注册服务且去掉全局权限守卫时，报销类型模块仍拿不到未导出的服务。注册并导出服务后，保留全局权限守卫会让缺少密码的登录从预期 400 变为 403，本人草稿列表从预期 200 变为 403。移除全局权限守卫后单测 222/222、接口测试 126/126 通过。模拟结果不计入验收。未修改业务代码，未连接数据库。仍在 S5.2 第 3 步，五项操作的权限拦截和撤权效果待接入后验证。
+
+### S5.2 权限模块注册与导出复验通过
+
+2026-12-21 修正前已补上导出，但服务尚未注册，[跨模块注入测试](../../apps/api/test/unit/rbac-module.spec.ts#L163)复现 Nest 拒绝导出未注册服务。受托修正后，[角色权限模块](../../apps/api/src/modules/rbac/rbac.module.ts#L18)注册并导出 `PermissionService`，报销类型模块能创建权限守卫。移除权限守卫的全局注册，保留全局登录守卫。登录缺少密码返回 400，登录后读取本人草稿列表返回 200。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，单测 222/222 通过。指定本机 `expense_test` 并追加 `--config ./vitest.config.integration.ts test/permission-service.integration-spec.ts`，临时 schema 中权限查询 10/10 通过。根目录运行 `pnpm --filter @xinghe/api run test:e2e`，接口测试 126/126 通过。API 类型检查、oxlint、相关文件 Prettier 和 `nest build` 通过。仍在 S5.2 第 3 步，[报销类型的五项操作](../../apps/api/src/modules/expense-types/expense-types.controller.ts#L26)尚未接入权限守卫，实际请求的 403、业务码 40302 和撤权效果待验证。
