@@ -22,6 +22,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "test:integration": "NODE_ENV=test pnpm run migration:run && NODE_ENV=test vitest run --config ./vitest.config.integration.ts",
     "seed:test": "pnpm run build && NODE_ENV=test node dist/database/seed.js",
+    "init:admin": "pnpm run build && node dist/database/init-admin-cli.js",
     "migration:create": "typeorm migration:create",
     "migration:generate": "pnpm run build && node scripts/migration.mjs migration:generate -d dist/database/data-source.js",
     "migration:run": "pnpm run build && node scripts/migration.mjs migration:run -d dist/database/data-source.js",
