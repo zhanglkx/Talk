@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)、[演示数据初始化](#s52-演示数据初始化通过)和[首位管理员命令](#s52-首位管理员命令验收通过)已通过。当前进入 [S5.2 第 3 步「接口权限」](#s52-权限校验)，从报销类型的查询和维护权限开始。
+[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 报销类型接口权限](#s52-报销类型接口权限验收通过)已通过。当前进入 [S6.1 部门维护](#小步安排)的技术设计，先核对[主管设置规则](#s51-部门主管的设置)。
 
 ## 目标与验收
 
@@ -1234,3 +1234,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 运行 `pnpm --filter @xinghe/api run test:e2e`，接口测试 130/131 通过，失败项为列表权限码。新的[权限集成测试](../../apps/api/test/expense-type-permissions.integration-spec.ts)使用本机 `expense_test` 临时空间，在 `apps/api` 用 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts` 复测，6/9 通过，3 项查询失败。API 单测 222/222、类型检查和构建通过。未运行全量数据库集成测试。
 
 同一集成命令再纳入 `test/permission-service.integration-spec.ts` 和 `test/expense-report-ownership.integration-spec.ts`，共 31/34 通过。仅在 Vitest 进程内将列表权限改为 `expense_type:read`，接口测试 131/131、相关集成测试 34/34 通过。未改动控制器，模拟结果不计入验收。当前源码的 oxlint 和相关文件 Prettier 检查通过。
+
+### S5.2 报销类型接口权限验收通过
+
+2026-12-21 复核至 `26f6fcb`，另验证工作区中[列表权限](../../apps/api/src/modules/expense-types/expense-types.controller.ts#L36)从 `expense_type:enable` 改为 `expense_type:read` 的修正。上次查询失败的普通员工、财务和刚撤销管理员角色的员工均恢复 200。普通员工和财务可以保存本人草稿，四项维护操作都返回 403 和业务码 40302，数据库记录不变。管理员能按授权维护类型，无法读取或修改他人草稿。撤销个人管理员角色或撤销角色的新增权限后，原凭证均不能再新增。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，单测 222/222 通过。根目录运行 `pnpm --filter @xinghe/api run test:e2e`，接口测试 131/131 通过。在本机 `expense_test` 的独立临时空间使用上述 Vitest 命令追加 `--config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts test/permission-service.integration-spec.ts test/expense-report-ownership.integration-spec.ts`，[接口权限](../../apps/api/test/expense-type-permissions.integration-spec.ts) 9/9、权限查询 10/10、草稿归属等 15/15 通过。API 类型检查、oxlint、相关文件 Prettier 和构建通过。本次未跑全量数据库集成测试或浏览器验收。进入 S6.1 部门维护设计。
