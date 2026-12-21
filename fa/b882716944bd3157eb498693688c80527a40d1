@@ -1,0 +1,21 @@
+apps/api/package.json
+  s_f0b9365554e1ab::t_fbe506c6107c57 25
+package.json
+  s_f0b9365554e1ab::t_fbe506c6107c57 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "fab882716944bd3157eb498693688c80527a40d1",
+  "prompts": {},
+  "sessions": {
+    "s_f0b9365554e1ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29683-41b6-71b1-89f3-a6918753756c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
