@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)，下一项是正式环境独立的首位管理员初始化命令。
+[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)。[首位管理员账号读取](#s52-首位管理员账号读取通过)已通过，下一项是编写独立脚本入口，在事务中调用已有的授权函数。
 
 ## 目标与验收
 
@@ -1170,3 +1170,9 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 在 `apps/api` 使用 `NODE_ENV=test` 运行 `vitest run --no-fsModuleCache`，默认配置下单测 206/206、`vitest.config.e2e.ts` 接口测试 126/126、`vitest.config.integration.ts` 数据库集成测试 172/172 通过。API 类型检查、改动文件的 oxlint 和 Prettier 通过。全量 oxlint 在未改动的权限守卫草稿中报告 3 个未使用项。正式环境的独立命令尚未实现或验证。
 
 2026-12-20 用 `git archive` 分别导出三次功能提交，在各自的 `apps/api` 目录中执行类型检查，并在本机 `expense_test` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --config ./vitest.config.integration.ts test/seed.integration-spec.ts`。基础角色补齐 `476ad77` 通过 2/2，首位管理员授权 `8443bad` 通过 6/6，演示初始化事务 `3ea43ac` 通过 10/10，三次类型检查均通过。排除三个未接入的权限草稿后，完整提交范围的构建、全量 oxlint 和上述三组回归测试均通过。
+
+### S5.2 首位管理员账号读取通过
+
+2026-12-21 [readAdminUid](../../apps/api/src/database/read-admin-uid.ts) 只接收一个 `--uid`。按登录规则去掉首尾空白，保留大小写和前导零。缺少账号、空白、超长、未知选项和额外的位置参数均报错。重复指定时拒绝执行，避免误用最后一个账号。
+
+在 `apps/api` 执行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，全量单测 216/216 通过，含[账号读取](../../apps/api/test/unit/read-admin-uid.spec.ts) 10/10。类型检查、oxlint、新文件 Prettier 检查和 `nest build` 通过。构建后用 7 个独立 Node 进程从命令行读取参数，两种有效写法和五种错误输入均符合预期。本次未连接数据库。独立命令入口、授权事务和命令注册待接入验证。
