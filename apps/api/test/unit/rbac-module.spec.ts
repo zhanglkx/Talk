@@ -1,5 +1,6 @@
+import { ModuleRef } from '@nestjs/core'
 import { Test, type TestingModule } from '@nestjs/testing'
-import { getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm'
+import { getRepositoryToken } from '@nestjs/typeorm'
 import { DataSource, type EntityMetadata, getMetadataArgsStorage } from 'typeorm'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
@@ -9,6 +10,7 @@ import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
 import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
 import { apiWithoutDatabase } from '../support/http.js'
+import { offlineTypeOrmModule } from '../support/offline-typeorm.js'
 
 // 只运行 TypeORM 的实体映射校验，不连接数据库。
 class OfflineDataSource extends DataSource {
@@ -121,16 +123,7 @@ describe('角色权限模块注册', () => {
     // 模块注册出错时，仍能独立验证四个实体的映射。
     const { RbacModule } = await import('@/modules/rbac/rbac.module.js')
     moduleRef = await Test.createTestingModule({
-      imports: [
-        TypeOrmModule.forRoot({
-          type: 'postgres',
-          database: 'expense_test',
-          autoLoadEntities: true,
-          manualInitialization: true,
-        }),
-        OrganizationModule,
-        RbacModule,
-      ],
+      imports: [offlineTypeOrmModule(), OrganizationModule, RbacModule],
     }).compile()
   })
 
@@ -165,6 +158,21 @@ describe('角色权限模块注册', () => {
       await app.close()
     }
   })
+})
+
+it('报销类型模块能用角色权限模块导出的服务创建权限守卫', async () => {
+  const { ExpenseTypesModule } = await import('@/modules/expense-types/expense-types.module.js')
+  const { PermissionGuard } = await import('@/modules/rbac/permission.guard.js')
+  const app = await Test.createTestingModule({
+    imports: [offlineTypeOrmModule(), ExpenseTypesModule],
+  }).compile()
+  try {
+    // 限定在调用方创建守卫，全局查找服务会漏掉未导出的问题。
+    const consumer = app.select(ExpenseTypesModule).get(ModuleRef, { strict: true })
+    await expect(consumer.create(PermissionGuard)).resolves.toBeInstanceOf(PermissionGuard)
+  } finally {
+    await app.close()
+  }
 })
 
 describe('员工角色关联实体', () => {

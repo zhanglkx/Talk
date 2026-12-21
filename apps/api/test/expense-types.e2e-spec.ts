@@ -20,6 +20,7 @@ import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
+import { offlineTypeOrmModule } from './support/offline-typeorm.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
 describe('ExpenseTypesController (e2e)', () => {
@@ -28,7 +29,9 @@ describe('ExpenseTypesController (e2e)', () => {
   const find = vi.fn()
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [ExpenseTypesModule] })
+    const moduleFixture = await Test.createTestingModule({
+      imports: [offlineTypeOrmModule(), ExpenseTypesModule],
+    })
       .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
       .useValue({ find, findOneBy: vi.fn().mockResolvedValue(null), existsBy })
       .compile()
@@ -40,7 +43,7 @@ describe('ExpenseTypesController (e2e)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   afterEach(() => {

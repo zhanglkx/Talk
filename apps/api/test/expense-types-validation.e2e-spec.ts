@@ -9,6 +9,7 @@ import { configureApp } from '@/configure-app.js'
 import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
+import { offlineTypeOrmModule } from './support/offline-typeorm.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
 // 模拟 pg 驱动报出的数据库错误，只带过滤判断用到的两个字段
@@ -54,7 +55,9 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({ imports: [ExpenseTypesModule] })
+    const moduleFixture = await Test.createTestingModule({
+      imports: [offlineTypeOrmModule(), ExpenseTypesModule],
+    })
       .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
       .useValue(repository)
       .compile()
@@ -66,7 +69,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   })
 
   afterAll(async () => {
-    await app.close()
+    await app?.close()
   })
 
   beforeEach(() => {
