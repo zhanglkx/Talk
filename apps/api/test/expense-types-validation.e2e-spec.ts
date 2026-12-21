@@ -1,15 +1,10 @@
 import { randomUUIDv7 } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
-import { Test } from '@nestjs/testing'
-import { getRepositoryToken } from '@nestjs/typeorm'
-import request from 'supertest'
+import type request from 'supertest'
 import type { App } from 'supertest/types.js'
 import { QueryFailedError } from 'typeorm'
-import { configureApp } from '@/configure-app.js'
-import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
-import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
-import { offlineTypeOrmModule } from './support/offline-typeorm.js'
+import { expenseTypeApi } from './support/expense-types.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
 // 模拟 pg 驱动报出的数据库错误，只带过滤判断用到的两个字段
@@ -23,6 +18,7 @@ function databaseError(code: string, constraint: string): QueryFailedError {
 
 describe('报销类型请求校验与重名 (e2e)', () => {
   let app: INestApplication<App>
+  let admin: request.Agent
   const repository = {
     create: vi.fn((value: Partial<ExpenseTypeEntity>) => value),
     insert: vi.fn(),
@@ -55,20 +51,13 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({
-      imports: [offlineTypeOrmModule(), ExpenseTypesModule],
-    })
-      .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
-      .useValue(repository)
-      .compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    configureOpenApi(app)
-    await app.init()
+    const api = await expenseTypeApi(repository)
+    app = api.app
+    admin = api.admin
   })
 
   afterAll(async () => {
+    vi.unstubAllEnvs()
     await app?.close()
   })
 
@@ -79,9 +68,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   })
 
   async function readPostOperation(path: string) {
-    const { body: document } = await request(app.getHttpServer())
-      .get('/api/v1/openapi.json')
-      .expect(200)
+    const { body: document } = await admin.get('/api/v1/openapi.json').expect(200)
     function contract(payload: { content: Record<string, { schema: object }> }) {
       expect(payload).toHaveProperty(['content', 'application/json', 'schema'])
       return jsonBodyContract(
@@ -94,7 +81,6 @@ describe('报销类型请求校验与重名 (e2e)', () => {
 
   it('新建类型的 OpenAPI 契约与请求、201 成功、400 校验错误和 409 重名响应一致', async () => {
     const path = '/api/v1/expense-types'
-    const server = app.getHttpServer()
     const { operation: create, contract } = await readPostOperation(path)
 
     expect(create.requestBody).toHaveProperty('required', true)
@@ -112,7 +98,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       row.updatedAt = timestamp
       return Promise.resolve({})
     })
-    const created = await request(server).post(path).send(body).expect(201)
+    const created = await admin.post(path).send(body).expect(201)
     expect(created.body).toStrictEqual({
       data: {
         id: expect.any(String),
@@ -129,14 +115,14 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     expect(success.safeParse({ ...created.body, data: [created.body.data] }).success).toBe(false)
     expect(success.safeParse({ data: created.body.data }).success).toBe(false)
 
-    const invalid = await request(server).post(path).send({ name: '   ' }).expect(400)
+    const invalid = await admin.post(path).send({ name: '   ' }).expect(400)
     expect(invalid.body.fieldErrors).toContainEqual({ path: ['name'], message: expect.any(String) })
     const badRequest = contract(create.responses['400'])
     expect(badRequest.safeParse(invalid.body).success).toBe(true)
     expect(badRequest.safeParse({ ...invalid.body, fieldErrors: 'name' }).success).toBe(false)
 
     repository.existsBy.mockResolvedValueOnce(true)
-    const duplicate = await request(server).post(path).send(body).expect(409)
+    const duplicate = await admin.post(path).send(body).expect(409)
     expect(duplicate.body.code).toBe(40901)
     const conflict = contract(create.responses['409'])
     expect(conflict.safeParse(duplicate.body).success).toBe(true)
@@ -159,7 +145,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       const body = action === 'update' ? { description: '差旅' } : undefined
       if (action !== 'update') expect(operation.requestBody).toBeUndefined()
       const post = (id: string) => {
-        const req = request(app.getHttpServer()).post(route.replace('{id}', id))
+        const req = admin.post(route.replace('{id}', id))
         return body ? req.send(body) : req
       }
       const record = existing()
@@ -186,7 +172,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   )
 
   it('新增时去掉名称和说明的首尾空白再写入', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await admin
       .post('/api/v1/expense-types')
       .send({ name: '  交通  ', description: ' 市内出行 ' })
       .expect(201)
@@ -229,10 +215,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       message: '说明最多 100 字',
     },
   ])('新增时「$scenario」返回 400 和对应字段错误', async ({ body, path, message }) => {
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send(body)
-      .expect(400)
+    const response = await admin.post('/api/v1/expense-types').send(body).expect(400)
 
     expect(response.body).toStrictEqual({
       code: 400,
@@ -244,7 +227,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   })
 
   it('名称恰好 20 个 emoji 时按 20 字通过', async () => {
-    await request(app.getHttpServer())
+    await admin
       .post('/api/v1/expense-types')
       .send({ name: '🚕'.repeat(20) })
       .expect(201)
@@ -267,9 +250,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
       message: '请求参数不合法：请求体需为 JSON 对象',
     },
   ])('新增时「$scenario」返回 400，问题写在外层提示里', async ({ send, message }) => {
-    const response = await send(request(app.getHttpServer()).post('/api/v1/expense-types')).expect(
-      400,
-    )
+    const response = await send(admin.post('/api/v1/expense-types')).expect(400)
 
     expect(response.body).toStrictEqual({
       code: 400,
@@ -283,7 +264,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     const expenseType = existing()
     mockStoredType(expenseType)
 
-    const response = await request(app.getHttpServer())
+    const response = await admin
       .post(`/api/v1/expense-types/${expenseType.id}/update`)
       .send({ description: ' 市内出行 ' })
       .expect(200)
@@ -309,7 +290,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     }
     expect(input.safeParse({}).success).toBe(false)
     expect(input.safeParse({ name: '住宿', enabled: false }).success).toBe(false)
-    const response = await request(app.getHttpServer())
+    const response = await admin
       .post(`/api/v1/expense-types/${randomUUIDv7()}/update`)
       .send({})
       .expect(400)
@@ -325,10 +306,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   it('新增时预查重通过但写入撞到名称唯一约束，返回重名 409', async () => {
     repository.insert.mockRejectedValueOnce(databaseError('23505', 'uq_expense_types_name'))
 
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(409)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(409)
 
     expect(response.body).toStrictEqual({
       code: 40901,
@@ -342,7 +320,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
     repository.findOneBy.mockResolvedValueOnce(expenseType)
     repository.update.mockRejectedValueOnce(databaseError('23505', 'uq_expense_types_name'))
 
-    const response = await request(app.getHttpServer())
+    const response = await admin
       .post(`/api/v1/expense-types/${expenseType.id}/update`)
       .send({ name: '住宿' })
       .expect(409)
@@ -355,10 +333,7 @@ describe('报销类型请求校验与重名 (e2e)', () => {
   it('其他唯一约束冲突不当作重名，按未知错误返回 500', async () => {
     repository.insert.mockRejectedValueOnce(databaseError('23505', 'test_only_other_constraint'))
 
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(500)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(500)
 
     expect(response.body).toMatchObject({ code: 500 })
   })

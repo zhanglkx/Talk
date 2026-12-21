@@ -11,38 +11,29 @@ import {
   UnauthorizedException,
   type INestApplication,
 } from '@nestjs/common'
-import { Test } from '@nestjs/testing'
-import { getRepositoryToken } from '@nestjs/typeorm'
-import request from 'supertest'
+import type request from 'supertest'
 import type { App } from 'supertest/types.js'
-import { configureApp } from '@/configure-app.js'
-import { configureOpenApi } from '@/configure-openapi.js'
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
-import { ExpenseTypesModule } from '@/modules/expense-types/expense-types.module.js'
 import { ExpenseTypesService } from '@/modules/expense-types/expense-types.service.js'
-import { offlineTypeOrmModule } from './support/offline-typeorm.js'
+import { PermissionService } from '@/modules/rbac/permission.service.js'
+import { expenseTypeApi } from './support/expense-types.js'
+import { requestAs } from './support/http.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
 describe('ExpenseTypesController (e2e)', () => {
   let app: INestApplication<App>
+  let admin: request.Agent
   const existsBy = vi.fn()
   const find = vi.fn()
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({
-      imports: [offlineTypeOrmModule(), ExpenseTypesModule],
-    })
-      .overrideProvider(getRepositoryToken(ExpenseTypeEntity))
-      .useValue({ find, findOneBy: vi.fn().mockResolvedValue(null), existsBy })
-      .compile()
-
-    app = moduleFixture.createNestApplication()
-    configureApp(app)
-    configureOpenApi(app)
-    await app.init()
+    const api = await expenseTypeApi({ find, findOneBy: vi.fn().mockResolvedValue(null), existsBy })
+    app = api.app
+    admin = api.admin
   })
 
   afterAll(async () => {
+    vi.unstubAllEnvs()
     await app?.close()
   })
 
@@ -50,9 +41,28 @@ describe('ExpenseTypesController (e2e)', () => {
     vi.restoreAllMocks()
   })
 
+  const types = '/api/v1/expense-types'
+  const type = `${types}/${randomUUID()}`
+  it.each([
+    ['get', types, 'expense_type:read'],
+    ['post', types, 'expense_type:create'],
+    ['post', `${type}/update`, 'expense_type:update'],
+    ['post', `${type}/disable`, 'expense_type:disable'],
+    ['post', `${type}/enable`, 'expense_type:enable'],
+  ] as const)('%s %s 检查当前员工的 %s，缺少权限返回 40302', async (method, url, code) => {
+    const employeeId = randomUUID()
+    const check = vi.spyOn(app.get(PermissionService), 'hasPermission')
+    const response = await requestAs(app, employeeId)[method](url).expect(403)
+    expect(check).toHaveBeenCalledExactlyOnceWith(employeeId, code)
+    expect(response.body).toStrictEqual({
+      code: 40302,
+      message: '没有操作权限',
+      requestId: response.get('X-Request-Id'),
+    })
+  })
+
   it('列表的 OpenAPI 200 定义接受空数组和实际类型记录，并要求完整的六个字段', async () => {
     const path = '/api/v1/expense-types'
-    const server = app.getHttpServer()
     const record = {
       id: randomUUID(),
       name: '交通',
@@ -63,8 +73,8 @@ describe('ExpenseTypesController (e2e)', () => {
     } satisfies ExpenseTypeEntity
     find.mockResolvedValueOnce([]).mockResolvedValueOnce([record])
 
-    const empty = await request(server).get(path).expect(200)
-    const populated = await request(server).get(path).expect(200)
+    const empty = await admin.get(path).expect(200)
+    const populated = await admin.get(path).expect(200)
     const requestId = populated.get('X-Request-Id')
     const item = {
       ...record,
@@ -74,7 +84,7 @@ describe('ExpenseTypesController (e2e)', () => {
     expect(empty.body).toStrictEqual({ data: [], requestId: empty.get('X-Request-Id') })
     expect(populated.body).toStrictEqual({ data: [item], requestId })
 
-    const { body: document } = await request(server).get('/api/v1/openapi.json').expect(200)
+    const { body: document } = await admin.get('/api/v1/openapi.json').expect(200)
     const ok = document.paths[path].get.responses['200']
     expect(ok).toHaveProperty(['content', 'application/json', 'schema'])
     const contract = jsonBodyContract(
@@ -99,9 +109,7 @@ describe('ExpenseTypesController (e2e)', () => {
   })
 
   it('停用不存在的报销类型时返回 404、业务错误码和同一个请求 ID', async () => {
-    const response = await request(app.getHttpServer())
-      .post(`/api/v1/expense-types/${randomUUID()}/disable`)
-      .expect(404)
+    const response = await admin.post(`/api/v1/expense-types/${randomUUID()}/disable`).expect(404)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -113,9 +121,7 @@ describe('ExpenseTypesController (e2e)', () => {
   })
 
   it('停用报销类型时 ID 格式错误应返回 400、校验错误码和同一个请求 ID', async () => {
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types/abc/disable')
-      .expect(400)
+    const response = await admin.post('/api/v1/expense-types/abc/disable').expect(400)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -136,10 +142,7 @@ describe('ExpenseTypesController (e2e)', () => {
       }),
     )
 
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(400)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(400)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -165,20 +168,14 @@ describe('ExpenseTypesController (e2e)', () => {
       new BadRequestException({ message: '请求参数不合法', fieldErrors }),
     )
 
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(400)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(400)
 
     expect(response.body).not.toHaveProperty('fieldErrors')
   })
 
   it('新增同名报销类型时返回 409、重名错误码和同一个请求 ID', async () => {
     existsBy.mockResolvedValueOnce(true)
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(409)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(409)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -198,10 +195,7 @@ describe('ExpenseTypesController (e2e)', () => {
   ])('业务码为「$scenario」时，409 返回通用冲突码', async ({ exception }) => {
     vi.spyOn(app.get(ExpenseTypesService), 'create').mockRejectedValueOnce(exception)
 
-    const response = await request(app.getHttpServer())
-      .post('/api/v1/expense-types')
-      .send({ name: '交通' })
-      .expect(409)
+    const response = await admin.post('/api/v1/expense-types').send({ name: '交通' }).expect(409)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -214,7 +208,7 @@ describe('ExpenseTypesController (e2e)', () => {
   ])('查询报销类型遇到 $name 时返回统一 500，并隐藏内部错误详情', async (error) => {
     vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(error)
 
-    const response = await request(app.getHttpServer()).get('/api/v1/expense-types').expect(500)
+    const response = await admin.get('/api/v1/expense-types').expect(500)
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -231,7 +225,7 @@ describe('ExpenseTypesController (e2e)', () => {
       new ServiceUnavailableException('服务暂时不可用'),
     )
 
-    const response = await request(app.getHttpServer()).get('/api/v1/expense-types').expect(503)
+    const response = await admin.get('/api/v1/expense-types').expect(503)
     expect(response.body).toStrictEqual({
       code: 503,
       message: '服务暂时不可用',
@@ -256,9 +250,7 @@ describe('ExpenseTypesController (e2e)', () => {
   ])('「$scenario」也返回统一错误格式和同一个请求 ID', async ({ exception, code }) => {
     vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(exception)
 
-    const response = await request(app.getHttpServer())
-      .get('/api/v1/expense-types')
-      .expect(exception.getStatus())
+    const response = await admin.get('/api/v1/expense-types').expect(exception.getStatus())
     const requestId = response.get('X-Request-Id')
 
     expect(requestId).toEqual(expect.stringMatching(/\S/))
@@ -270,7 +262,7 @@ describe('ExpenseTypesController (e2e)', () => {
     const error = Object.assign(new Error('内部诊断信息'), { body: { reason: '测试事由' } })
     vi.spyOn(app.get(ExpenseTypesService), 'findAll').mockRejectedValueOnce(error)
 
-    const response = await request(app.getHttpServer()).get('/api/v1/expense-types').expect(500)
+    const response = await admin.get('/api/v1/expense-types').expect(500)
 
     expect(log.mock.calls).toStrictEqual([
       [{ requestId: response.get('X-Request-Id'), error: 'internal' }],
@@ -286,7 +278,7 @@ describe('ExpenseTypesController (e2e)', () => {
       status: 413,
     },
   ])('「$scenario」时也返回统一错误格式', async ({ body, status }) => {
-    const response = await request(app.getHttpServer())
+    const response = await admin
       .post('/api/v1/expense-types')
       .set('Content-Type', 'application/json')
       .send(body)
