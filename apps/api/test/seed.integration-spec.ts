@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUIDv7 } from 'node:crypto'
+import { join } from 'node:path'
 import { DataSource, type DataSourceOptions } from 'typeorm'
 import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { initAdmin } from '@/database/init-admin.js'
@@ -88,6 +90,86 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
     fixture.getRepository(EmployeeRoleEntity).find({
       order: { employeeId: 'ASC', roleId: 'ASC' },
     })
+
+  // CLI（Command Line Interface，命令行入口）独立运行，只能看到当前测试的临时表。
+  function runAdminCli(args: string[], databaseUrl = process.env.TEST_DATABASE_URL) {
+    const entry = join(import.meta.dirname, '../dist/database/init-admin-cli.js')
+    const result = spawnSync(process.execPath, [entry, ...args], {
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        TEST_DATABASE_URL: databaseUrl,
+        PGOPTIONS: `-c search_path=${schema} -c lock_timeout=2000`,
+      },
+      encoding: 'utf8',
+      timeout: 4000,
+    })
+    if (result.error) throw result.error
+    return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
+  }
+
+  it('独立脚本先校验参数，再检查数据库配置，错误不回显原始输入', () => {
+    const invalid = runAdminCli(['--uid', 'first', '--uid', 'second'], '')
+    expect(invalid).toEqual({ status: 1, stdout: '', stderr: expect.stringContaining('--uid') })
+    expect(invalid.stderr).not.toMatch(/first|second/)
+    const missing = runAdminCli(['--uid', 'first'], '')
+    expect(missing).toEqual({ status: 1, stdout: '', stderr: expect.stringContaining('数据库') })
+    expect(missing.stderr).not.toMatch(/first|\n/)
+  })
+
+  it('独立脚本只给指定员工追加管理员，换人重跑正常跳过，不导入演示数据', async () => {
+    const first = { ...demoEmployees.alice, uid: randomUUIDv7() }
+    const second = { ...demoEmployees.bob, uid: randomUUIDv7() }
+    await prepareEmployees([first, second])
+    const employee = await roleId('EMPLOYEE')
+    const admin = await roleId('ADMIN')
+    await fixture.manager.insert(EmployeeRoleEntity, { employeeId: first.id, roleId: employee })
+    const before = await fixture.manager.find(EmployeeEntity, { order: { id: 'ASC' } })
+
+    expect(runAdminCli(['--uid', first.uid])).toEqual({
+      status: 0,
+      stdout: '首位管理员初始化成功',
+      stderr: '',
+    })
+    expect(runAdminCli(['--uid', second.uid])).toEqual({
+      status: 0,
+      stdout: '已有可用管理员，跳过授权',
+      stderr: '',
+    })
+    expect(await fixture.manager.find(EmployeeEntity, { order: { id: 'ASC' } })).toEqual(before)
+    const roles = await assignments()
+    expect(roles).toHaveLength(2)
+    expect(roles).toContainEqual({ employeeId: first.id, roleId: employee })
+    expect(roles).toContainEqual({ employeeId: first.id, roleId: admin })
+  })
+
+  it('独立脚本遇到停用员工时失败退出，保留员工状态且不另选账号', async () => {
+    const disabled = { ...demoEmployees.alice, uid: randomUUIDv7(), enabled: false }
+    await prepareEmployees([disabled, demoEmployees.bob])
+    const result = runAdminCli(['--uid', disabled.uid])
+    expect(result).toEqual({ status: 1, stdout: '', stderr: expect.stringContaining('停用') })
+    expect(result.stderr).not.toContain(disabled.uid)
+    expect(
+      await fixture.manager.existsBy(EmployeeEntity, { id: disabled.id, enabled: false }),
+    ).toBe(true)
+    expect(await assignments()).toEqual([])
+  })
+
+  it('独立脚本提交失败时回滚，只报告数据库错误码', async () => {
+    const first = { ...demoEmployees.alice, uid: randomUUIDv7() }
+    await prepareEmployees([first])
+    // 延迟外键检查，让授权写入成功、提交失败，验证脚本不会提前报告成功。
+    await fixture.query(`
+      ALTER TABLE employee_roles ADD CONSTRAINT fail_on_commit
+      FOREIGN KEY (employee_id) REFERENCES departments(id) DEFERRABLE INITIALLY DEFERRED
+    `)
+    expect(runAdminCli(['--uid', first.uid])).toEqual({
+      status: 1,
+      stdout: '',
+      stderr: '首位管理员初始化失败，数据库错误码 23503',
+    })
+    expect(await assignments()).toEqual([])
+  })
 
   it('员工身份冲突时撤销本次补齐的部门，保留原有部门和员工', async () => {
     const original = { id: demoDepartments.engineering.id, name: '已改名的研发部' }
