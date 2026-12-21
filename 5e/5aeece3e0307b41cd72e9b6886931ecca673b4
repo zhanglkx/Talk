@@ -1,0 +1,28 @@
+apps/api/test/expense-type-permissions.integration-spec.ts
+  s_68b6051c7f2e60::t_982b238aafed02 41-51,88-91,105,129-131,135-138,142-144,149,160-166,172-175,184,187,189,191,196-198,204-208,211
+  s_5c2875be197561::t_72323cf7cd0c74 1-40,52-87,92-104,106-128,132-134,139-141,145-148,150-159,167-171,176-183,185-186,188,190,192-195,199-203,209-210,212-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "5e5aeece3e0307b41cd72e9b6886931ecca673b4",
+  "prompts": {},
+  "sessions": {
+    "s_5c2875be197561": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e32-46b2-7ac1-8a10-44c46862580e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    },
+    "s_68b6051c7f2e60": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a297fe-c37b-7753-929e-56a1ed927251",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
