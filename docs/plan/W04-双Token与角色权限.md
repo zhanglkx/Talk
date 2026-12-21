@@ -1232,3 +1232,5 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-21 **查询权限未通过，仍在 S5.2 第 3 步。** [报销类型列表](../../apps/api/src/modules/expense-types/expense-types.controller.ts#L36)检查的是启用权限 `expense_type:enable`，设计要求查询权限 `expense_type:read`。普通员工、财务和刚被撤销管理员角色的员工查询时均收到 403。普通员工和财务的四项维护请求均被拒绝，数据未变，草稿归属检查通过。
 
 运行 `pnpm --filter @xinghe/api run test:e2e`，接口测试 130/131 通过，失败项为列表权限码。新的[权限集成测试](../../apps/api/test/expense-type-permissions.integration-spec.ts)使用本机 `expense_test` 临时空间，在 `apps/api` 用 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts` 复测，6/9 通过，3 项查询失败。API 单测 222/222、类型检查和构建通过。未运行全量数据库集成测试。
+
+同一集成命令再纳入 `test/permission-service.integration-spec.ts` 和 `test/expense-report-ownership.integration-spec.ts`，共 31/34 通过。仅在 Vitest 进程内将列表权限改为 `expense_type:read`，接口测试 131/131、相关集成测试 34/34 通过。未改动控制器，模拟结果不计入验收。当前源码的 oxlint 和相关文件 Prettier 检查通过。
