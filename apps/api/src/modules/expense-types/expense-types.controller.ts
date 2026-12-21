@@ -33,7 +33,7 @@ export class ExpenseTypesController {
   constructor(private readonly expenseTypesService: ExpenseTypesService) {}
 
   @Get()
-  @RequirePermission('expense_type:enable')
+  @RequirePermission('expense_type:read')
   @ExpenseTypeDocs.findAll()
   async findAll() {
     return this.expenseTypesService.findAll()
