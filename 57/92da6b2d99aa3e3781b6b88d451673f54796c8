@@ -1,0 +1,25 @@
+apps/api/src/database/init-admin-cli.ts
+  s_f0b9365554e1ab::t_177d68b99431ec 1-15,17-20,26-32,35-36
+  s_f0b9365554e1ab::t_240f3b36a08bf1 16
+  s_f0b9365554e1ab::t_434a38f359b14b 21-25,33-34
+apps/api/test/seed.integration-spec.ts
+  s_f0b9365554e1ab::t_9150bd007644d3 1,3,94-139,144-151,155-172
+  s_f0b9365554e1ab::t_240f3b36a08bf1 140-143
+  s_f0b9365554e1ab::t_85a3da89d70208 152-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "5792da6b2d99aa3e3781b6b88d451673f54796c8",
+  "prompts": {},
+  "sessions": {
+    "s_f0b9365554e1ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29683-41b6-71b1-89f3-a6918753756c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
