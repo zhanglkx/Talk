@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)。[首位管理员账号读取](#s52-首位管理员账号读取通过)已通过，下一项是编写独立脚本入口，在事务中调用已有的授权函数。
+[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)。[首位管理员账号读取](#s52-首位管理员账号读取通过)和[独立脚本入口](#s52-首位管理员独立脚本入口通过)已通过，下一项是注册并验证 `pnpm init:admin` 命令。
 
 ## 目标与验收
 
@@ -208,7 +208,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 **升级已有员工账号。** 作者选择在迁移（Migration）中为已有的启用员工补齐 `EMPLOYEE`。迁移先确保该角色存在，再按原员工 ID 补齐 `employee_roles` 中缺少的关联。停用账号跳过，员工记录和草稿申请人保持不变。正式环境升级不运行演示 Seed。空库迁移时没有员工可补，后续创建账号时同步分配基础角色，包括 Seed 新增的演示员工。
 
-**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed-demo-data.ts#L24) 在员工初始化后处理[指定的演示管理员](../../apps/api/src/database/seed-data.ts#L111)。正式环境由部署人员在迁移后单独运行初始化脚本，通过 `--uid` 指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L6)。计划命令为 `pnpm init:admin --uid <员工账号>`，尚未实现。正式环境不导入演示数据。空库需先有一名启用员工，脚本只授权，不创建或启用账号。
+**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed-demo-data.ts#L24) 在员工初始化后处理[指定的演示管理员](../../apps/api/src/database/seed-data.ts#L111)。正式环境由部署人员在迁移后单独运行[初始化脚本](../../apps/api/src/database/init-admin-cli.ts)，通过 `--uid` 指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L6)。计划命令 `pnpm init:admin --uid <员工账号>` 尚未注册。正式环境不导入演示数据。空库需先有一名启用员工，脚本只授权，不创建或启用账号。
 
 两种入口共用同一条规则。可用管理员指账号启用、拥有生效的 `ADMIN` 角色且能分配角色的员工。
 
@@ -1176,3 +1176,11 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-21 [readAdminUid](../../apps/api/src/database/read-admin-uid.ts) 只接收一个 `--uid`。按登录规则去掉首尾空白，保留大小写和前导零。缺少账号、空白、超长、未知选项和额外的位置参数均报错。重复指定时拒绝执行，避免误用最后一个账号。
 
 在 `apps/api` 执行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，全量单测 216/216 通过，含[账号读取](../../apps/api/test/unit/read-admin-uid.spec.ts) 10/10。类型检查、oxlint、新文件 Prettier 检查和 `nest build` 通过。构建后用 7 个独立 Node 进程从命令行读取参数，两种有效写法和五种错误输入均符合预期。本次未连接数据库。独立命令入口、授权事务和命令注册待接入验证。
+
+### S5.2 首位管理员独立脚本入口通过
+
+2026-12-21 [独立入口](../../apps/api/src/database/init-admin-cli.ts)先读取账号，再加载数据源，在事务中调用 [initAdmin](../../apps/api/src/database/init-admin.ts#L8)。[集成测试](../../apps/api/test/seed.integration-spec.ts#L95)在本机 `expense_test` 临时 schema 中用独立 Node 进程执行构建产物。首次授权和换人重跑均以 0 退出，只增加一条管理员分配。参数重复、缺少连接配置、账号停用时以 1 退出。用延迟外键检查模拟提交失败，确认未留下授权，未打印成功，错误仅包含提示和数据库错误码。
+
+在 `apps/api` 以 `NODE_ENV=test` 执行 `nest build` 和 `vitest run --no-fsModuleCache`。单测 216/216 通过。接口测试首次受沙箱本机监听限制，允许回环监听后用 `--config ./vitest.config.e2e.ts` 复跑，126/126 通过。指定本机专用库，用 `--config ./vitest.config.integration.ts test/seed.integration-spec.ts test/rbac-migration.integration-spec.ts` 验证，18/18 通过，含新增入口 4/4。另用模拟数据源核对连接失败、跳过授权、事务失败、关闭失败和两者同时失败，5/5 通过。类型检查、oxlint、改动文件 Prettier 和 `git diff --check` 通过。
+
+本次未运行全量数据库集成测试。当前本机专用库的 `public` 已有 50 名员工和 6 条迁移，完整命令会执行第 7 条迁移并补齐员工角色。本次只在临时 schema 验证，复查公共表员工数和迁移数未变，测试 schema 已清理。尚未注册或验证 `pnpm init:admin`。
