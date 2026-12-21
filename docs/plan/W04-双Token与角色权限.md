@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)和[演示数据初始化](#s52-演示数据初始化通过)已通过。当前仍在 [S5.2 迁移与初始化](#s52-权限校验)。[首位管理员账号读取](#s52-首位管理员账号读取通过)和[独立脚本入口](#s52-首位管理员独立脚本入口通过)已通过，下一项是注册并验证 `pnpm init:admin` 命令。
+[S5.1 角色与权限设计](#s51-设计验收)、[S5.2 实体映射](#s52-实体映射验收通过)、[RBAC 迁移](#s52-角色权限迁移通过)、[演示数据初始化](#s52-演示数据初始化通过)和[首位管理员命令](#s52-首位管理员命令验收通过)已通过。当前进入 [S5.2 第 3 步「接口权限」](#s52-权限校验)，从报销类型的查询和维护权限开始。
 
 ## 目标与验收
 
@@ -208,7 +208,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 **升级已有员工账号。** 作者选择在迁移（Migration）中为已有的启用员工补齐 `EMPLOYEE`。迁移先确保该角色存在，再按原员工 ID 补齐 `employee_roles` 中缺少的关联。停用账号跳过，员工记录和草稿申请人保持不变。正式环境升级不运行演示 Seed。空库迁移时没有员工可补，后续创建账号时同步分配基础角色，包括 Seed 新增的演示员工。
 
-**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed-demo-data.ts#L24) 在员工初始化后处理[指定的演示管理员](../../apps/api/src/database/seed-data.ts#L111)。正式环境由部署人员在迁移后单独运行[初始化脚本](../../apps/api/src/database/init-admin-cli.ts)，通过 `--uid` 指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L6)。计划命令 `pnpm init:admin --uid <员工账号>` 尚未注册。正式环境不导入演示数据。空库需先有一名启用员工，脚本只授权，不创建或启用账号。
+**首位管理员。** 演示环境由 [Seed](../../apps/api/src/database/seed-demo-data.ts#L24) 在员工初始化后处理[指定的演示管理员](../../apps/api/src/database/seed-data.ts#L111)。正式环境由部署人员在迁移后配置好数据库连接，从仓库根目录执行 `pnpm init:admin --uid <员工账号>`，指定已有员工的[唯一登录账号](../../apps/api/src/modules/organization/employee.entity.ts#L6)。[初始化脚本](../../apps/api/src/database/init-admin-cli.ts)只授权，不导入演示数据，也不创建或启用账号。空库需先有一名启用员工。
 
 两种入口共用同一条规则。可用管理员指账号启用、拥有生效的 `ADMIN` 角色且能分配角色的员工。
 
@@ -1184,3 +1184,11 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 在 `apps/api` 以 `NODE_ENV=test` 执行 `nest build` 和 `vitest run --no-fsModuleCache`。单测 216/216 通过。接口测试首次受沙箱本机监听限制，允许回环监听后用 `--config ./vitest.config.e2e.ts` 复跑，126/126 通过。指定本机专用库，用 `--config ./vitest.config.integration.ts test/seed.integration-spec.ts test/rbac-migration.integration-spec.ts` 验证，18/18 通过，含新增入口 4/4。另用模拟数据源核对连接失败、跳过授权、事务失败、关闭失败和两者同时失败，5/5 通过。类型检查、oxlint、改动文件 Prettier 和 `git diff --check` 通过。
 
 本次未运行全量数据库集成测试。当前本机专用库的 `public` 已有 50 名员工和 6 条迁移，完整命令会执行第 7 条迁移并补齐员工角色。本次只在临时 schema 验证，复查公共表员工数和迁移数未变，测试 schema 已清理。尚未注册或验证 `pnpm init:admin`。
+
+### S5.2 首位管理员命令验收通过
+
+2026-12-21 [根目录命令](../../package.json#L21)把参数转给 [API 命令](../../apps/api/package.json#L25)，后端构建成功后执行[独立入口](../../apps/api/src/database/init-admin-cli.ts)。pnpm 12.15.0 默认会回显命令参数。需要收集终端日志时，可在命令前加 `PNPM_CONFIG_REPORTER=silent`。用重复参数验证过，两层 pnpm 都不再回显账号，脚本仍能显示错误提示。
+
+本机 `expense_test` 临时 schema 回放 7 条迁移后，用 `NODE_ENV=test` 从根目录实际执行 `pnpm init:admin`，7/7 符合预期。首次授权、同账号重跑和换人重跑均返回 0，最终只有指定员工新增一条管理员分配。缺少账号、重复指定、员工停用、提交时外键检查失败均返回 1，核对错误原因和角色分配，未留下失败写入。员工记录和基础角色保持不变，已清理临时 schema。
+
+在 `apps/api` 以测试环境执行 `vitest run --no-fsModuleCache`，单测 216/216 通过。追加 `--config ./vitest.config.integration.ts test/seed.integration-spec.ts test/rbac-migration.integration-spec.ts`，相关集成测试 18/18 通过。两个配置文件的 Prettier 检查和 `git diff --check` 通过。未运行会升级公共表的全量集成命令，`public` 仍有 6 条迁移和 50 名员工。未连接正式环境。
