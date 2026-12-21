@@ -1,0 +1,217 @@
+import { randomUUIDv7 } from 'node:crypto'
+import type { INestApplication } from '@nestjs/common'
+import { Test } from '@nestjs/testing'
+import { getDataSourceToken } from '@nestjs/typeorm'
+import type request from 'supertest'
+import type { App } from 'supertest/types.js'
+import { DataSource } from 'typeorm'
+import { readTestDatabaseConnection } from '@/config/test-database.js'
+import { configureApp } from '@/configure-app.js'
+import { CreateExpenseTypes1793351626145 } from '@/database/migrations/1793351626145-CreateExpenseTypes.js'
+import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1793353278841-NameExpenseTypesPrimaryKey.js'
+import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
+import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
+import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
+import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
+import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
+import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
+import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
+import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
+import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.entity.js'
+import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
+import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { EmployeeRoleEntity } from '@/modules/rbac/employee-role.entity.js'
+import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
+import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
+import { RoleEntity } from '@/modules/rbac/role.entity.js'
+import { draftApplicants } from './support/applicants.js'
+
+describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
+  const types = '/api/v1/expense-types'
+  const reports = '/api/v1/expense-reports'
+  const schema = `type_permissions_${randomUUIDv7().replaceAll('-', '')}`
+  const db = new DataSource({
+    type: 'postgres',
+    ...readTestDatabaseConnection(process.env),
+    schema,
+    extra: { options: `-c search_path=${schema}` },
+    synchronize: false,
+    entities: [
+      DepartmentEntity,
+      EmployeeEntity,
+      AuthSessionEntity,
+      RefreshTokenEntity,
+      ExpenseTypeEntity,
+      ExpenseReportEntity,
+      ExpenseReportItemEntity,
+      EmployeeRoleEntity,
+      RoleEntity,
+      RolePermissionEntity,
+      PermissionEntity,
+    ],
+    migrations: [
+      CreateExpenseTypes1793351626145,
+      NameExpenseTypesPrimaryKey1793353278841,
+      CreateExpenseReports1795613331721,
+      CreateDepartmentsAndEmployees1797058223246,
+      CreateAuthSessionsAndRefreshTokens1797391945077,
+      AddEmployeeInitialPasswordStatus1797498204967,
+      CreateRbacTables1797692419263,
+    ],
+  })
+  const employee = randomUUIDv7()
+  const finance = randomUUIDv7()
+  const admin = randomUUIDv7()
+  const secondAdmin = randomUUIDv7()
+  const applicants = draftApplicants(employee, finance, admin, secondAdmin)
+  const active = randomUUIDv7()
+  const disabled = randomUUIDv7()
+  const repository = db.getRepository(ExpenseTypeEntity)
+  let created = false
+  let app: INestApplication<App>
+  let adminRoleId: string
+
+  beforeAll(async () => {
+    if (process.env.NODE_ENV !== 'test') throw new Error('连库测试要求 NODE_ENV=test')
+    await db.initialize()
+    await db.query(`CREATE SCHEMA "${schema}"`)
+    created = true
+    expect(await db.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
+    await db.runMigrations()
+    await applicants.insert(db)
+    const roles = db.getRepository(RoleEntity)
+    const base = await roles.findOneByOrFail({ code: 'EMPLOYEE' })
+    const additional = await roles.findOneByOrFail({ code: 'FINANCE' })
+    adminRoleId = (await roles.findOneByOrFail({ code: 'ADMIN' })).id
+    await db.manager.insert(EmployeeRoleEntity, [
+      ...[employee, finance, admin, secondAdmin].map((employeeId) => ({
+        employeeId,
+        roleId: base.id,
+      })),
+      { employeeId: finance, roleId: additional.id },
+      { employeeId: admin, roleId: adminRoleId },
+      { employeeId: secondAdmin, roleId: adminRoleId },
+    ])
+    await repository.insert([
+      { id: active, name: '交通', enabled: true },
+      { id: disabled, name: '住宿', enabled: false },
+    ])
+    const { AppModule } = await import('@/app.module.js')
+    const fixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(getDataSourceToken())
+      .useValue(db)
+      .compile()
+    app = fixture.createNestApplication({ logger: false })
+    configureApp(app)
+    await app.init()
+  })
+
+  afterAll(async () => {
+    try {
+      if (created) await db.query(`DROP SCHEMA "${schema}" CASCADE`)
+    } finally {
+      await app?.close()
+      if (db.isInitialized) await db.destroy()
+    }
+  })
+
+  function snapshot() {
+    return repository.find({ order: { id: 'ASC' } })
+  }
+
+  async function expectDenied(operation: request.Test) {
+    const before = await snapshot()
+    const response = await operation
+    expect(await snapshot()).toEqual(before)
+    expect(response.status).toBe(403)
+    expect(response.body).toStrictEqual({
+      code: 40302,
+      message: '没有操作权限',
+      requestId: response.get('X-Request-Id'),
+    })
+  }
+
+  describe.each([
+    ['普通员工', employee],
+    ['财务', finance],
+  ])('%s', (_, id) => {
+    it('能查询填单所需的报销类型', async () => {
+      const response = await applicants.requestAs(app, id).get(types)
+      expect([response.status, response.body.code]).toEqual([200, undefined])
+      expect(response.body.data).toContainEqual(
+        expect.objectContaining({ id: active, enabled: true }),
+      )
+    })
+
+    it('新增、修改、停用和启用均返回 40302，类型数据不变', async () => {
+      const client = applicants.requestAs(app, id)
+      await expectDenied(client.post(types).send({ name: '无权新增' }))
+      await expectDenied(client.post(`${types}/${active}/update`).send({ name: '无权修改' }))
+      await expectDenied(client.post(`${types}/${active}/disable`))
+      await expectDenied(client.post(`${types}/${disabled}/enable`))
+    })
+
+    it('能用有效类型保存本人草稿，管理员也不能查看或修改', async () => {
+      const owner = applicants.requestAs(app, id)
+      const other = applicants.requestAs(app, admin)
+      const form = {
+        reason: '出差车费',
+        items: [
+          {
+            expenseTypeId: active,
+            amountCents: 100,
+            incurredOn: new Date().toISOString().slice(0, 10),
+          },
+        ],
+      }
+      const { body } = await owner.post(reports).send(form).expect(201)
+      const url = `${reports}/${body.data.id}`
+      const before = await owner.get(url).expect(200)
+      await other.get(url).expect(404)
+      await other
+        .post(`${url}/update`)
+        .send({ ...form, reason: '越权修改' })
+        .expect(404)
+      expect((await other.get(reports).expect(200)).body.data.total).toBe(0)
+      expect((await owner.get(url).expect(200)).body.data).toEqual(before.body.data)
+    })
+  })
+
+  it('管理员可查询并依次新增、修改、停用和启用，写入结果与数据库一致', async () => {
+    const client = applicants.requestAs(app, admin)
+    await client.get(types).expect(200)
+    const { body } = await client.post(types).send({ name: '餐费' }).expect(201)
+    const id: string = body.data.id
+    const path = `${types}/${id}`
+    await client.post(`${path}/update`).send({ name: '用餐' }).expect(200)
+    await client.post(`${path}/disable`).expect(200)
+    expect(await repository.findOneByOrFail({ id })).toMatchObject({ name: '用餐', enabled: false })
+    await client.post(`${path}/enable`).expect(200)
+    expect(await repository.findOneByOrFail({ id })).toMatchObject({ enabled: true })
+  })
+
+  it('撤销个人管理员角色后，原凭证立即失去新增权限，仍可查询', async () => {
+    const client = applicants.requestAs(app, secondAdmin)
+    await client.post(types).send({ name: '培训' }).expect(201)
+    await db.manager.delete(EmployeeRoleEntity, { employeeId: secondAdmin, roleId: adminRoleId })
+    await expectDenied(client.post(types).send({ name: '再次培训' }))
+    await client.get(types).expect(200)
+  })
+
+  it('只撤销角色的新增权限后，原凭证不能新增，仍能修改', async () => {
+    const client = applicants.requestAs(app, admin)
+    const { body } = await client.post(types).send({ name: '办公' }).expect(201)
+    const permission = await db.manager.findOneByOrFail(PermissionEntity, {
+      code: 'expense_type:create',
+    })
+    const grant = { roleId: adminRoleId, permissionId: permission.id }
+    await db.manager.delete(RolePermissionEntity, grant)
+    try {
+      await expectDenied(client.post(types).send({ name: '再次办公' }))
+      await client.post(`${types}/${body.data.id}/update`).send({ name: '办公用品' }).expect(200)
+    } finally {
+      await db.manager.insert(RolePermissionEntity, grant)
+    }
+  })
+})
