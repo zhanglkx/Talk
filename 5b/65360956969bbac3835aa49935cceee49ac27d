@@ -1,0 +1,14 @@
+apps/api/src/modules/expense-types/expense-types.controller.ts
+  h_67f487dacd1d7d 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "5b65360956969bbac3835aa49935cceee49ac27d",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
