@@ -1240,3 +1240,18 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-21 复核至 `26f6fcb`，另验证工作区中[列表权限](../../apps/api/src/modules/expense-types/expense-types.controller.ts#L36)从 `expense_type:enable` 改为 `expense_type:read` 的修正。上次查询失败的普通员工、财务和刚撤销管理员角色的员工均恢复 200。普通员工和财务可以保存本人草稿，四项维护操作都返回 403 和业务码 40302，数据库记录不变。管理员能按授权维护类型，无法读取或修改他人草稿。撤销个人管理员角色或撤销角色的新增权限后，原凭证均不能再新增。
 
 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，单测 222/222 通过。根目录运行 `pnpm --filter @xinghe/api run test:e2e`，接口测试 131/131 通过。在本机 `expense_test` 的独立临时空间使用上述 Vitest 命令追加 `--config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts test/permission-service.integration-spec.ts test/expense-report-ownership.integration-spec.ts`，[接口权限](../../apps/api/test/expense-type-permissions.integration-spec.ts) 9/9、权限查询 10/10、草稿归属等 15/15 通过。API 类型检查、oxlint、相关文件 Prettier 和构建通过。本次未跑全量数据库集成测试或浏览器验收。进入 S6.1 部门维护设计。
+
+### S6.1 部门权限设计评审
+
+2026-12-22 作者确定 5 个接口共用 4 项权限，初始均启用且只授予 `ADMIN`。设置主管会改变审批人，和部门改名分开授权。查询本部门已启用员工仅用于选择主管，和保存主管使用同一权限。
+
+| 操作 | 权限码 | `permissions.is_core` | `ADMIN` 授权的 `is_required` |
+| --- | --- | --- | --- |
+| 查询部门列表 | `department:read` | `true` | `true` |
+| 新增部门 | `department:create` | `false` | `false` |
+| 修改部门名称 | `department:update` | `false` | `false` |
+| 查询主管候选人、指定或更换主管 | `department:set_manager` | `true` | `true` |
+
+按[主管空缺时的提交规则](../PRD.md#2-角色)，管理员需要能找到部门、查询候选人并指定新主管。既要禁止停用相关权限，也要禁止从 `ADMIN` 撤销这两项授权。新增和改名权限可以停用或撤销，已有部门仍能补设主管。
+
+**设计评审通过。** 用 Node 读取上表，在内存中对每项权限分别模拟停用和撤销管理员授权，8/8 符合预期，4 次拒绝、4 次允许。每次操作后管理员仍具备查询部门、查候选人和设置主管的权限。尚未实现部门权限迁移和接口，未验证数据库、接口或页面。仍在 S6.1。
