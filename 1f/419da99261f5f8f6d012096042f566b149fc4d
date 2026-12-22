@@ -1,0 +1,26 @@
+apps/api/test/support/offline-typeorm.ts
+  s_ecacaac20a2d32::t_1d47664e2af046 2-17
+apps/api/test/unit/rbac-module.spec.ts
+  s_ecacaac20a2d32::t_ac6e82920385be 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "1f419da99261f5f8f6d012096042f566b149fc4d",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_ecacaac20a2d32": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_z2510jqjy8o5",
+        "model": "auto"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
