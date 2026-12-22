@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S5.1 角色与权限设计](#s51-设计验收)和 [S5.2 报销类型接口权限](#s52-报销类型接口权限验收通过)已通过。[S6.1 部门维护](#s61-部门维护)的[权限](#s61-部门权限设计评审)和[错误码](#s61-部门错误码设计评审)设计已通过评审，下一步由作者补充部门实体映射。
+[S6.1 部门维护](#s61-部门维护)第 1 步[部门实体映射](#s61-部门实体映射验收)已通过。下一步是迁移与授权，把部门约束和[四项权限](#s61-部门权限设计评审)落到数据库。
 
 ## 目标与验收
 
@@ -251,7 +251,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 | 小步 | 完成标准 | 提示 |
 | --- | --- | --- |
-| 1. 部门实体映射 | 部门名唯一，主管外键可空且非空值唯一。主管 ID 和关联属性共用一列，现有员工所属部门关系保持不变 | 对照[部门实体](../../apps/api/src/modules/organization/department.entity.ts)和[员工所属部门](../../apps/api/src/modules/organization/employee.entity.ts#L29) |
+| [1. 部门实体映射](#s61-部门实体映射验收) | 部门名唯一，主管外键可空且非空值唯一。主管 ID 和关联属性共用一列，现有员工所属部门关系保持不变 | 对照[部门实体](../../apps/api/src/modules/organization/department.entity.ts)和[员工所属部门](../../apps/api/src/modules/organization/employee.entity.ts#L29) |
 | 2. 迁移与授权 | 新迁移保留已有部门和员工，落实唯一约束、外键和[四项权限](#s61-部门权限设计评审)。在专用库验证升级和回滚 | 核对空缺主管和初始授权 |
 | 3. 部门接口与页面 | 按权限查询、新增和改名，支持首次任命和更换。拒绝不合格候选人，并发修改不覆盖，错误反馈符合[约定](#s61-部门错误码设计评审) | 核对无主管部门、同名员工和打开弹窗后员工状态变化的情况 |
 
@@ -1290,3 +1290,16 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 2026-12-22 作者选择 `@OneToOne`。每个部门最多一位主管。每名员工只属于一个部门，且只能担任本部门主管，因此最多主管一个部门。员工所属部门仍是多对一。主管外键放在[部门一侧](https://typeorm.io/docs/relations/one-to-one-relations/)，[PostgreSQL 默认唯一约束](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-UNIQUE-CONSTRAINTS)允许多个部门同时空缺。即使员工尚未担任任何主管，任命时仍须检查所属部门和启用状态。
 
 用 Node 和项目安装的 TypeORM 在内存中对比两组示例映射。一对一为可空的主管列生成一项唯一约束，多对一未生成。两组均只生成一个主管列，删除规则均为 `SET NULL`。关系设计通过，尚未验证项目实体或数据库迁移。
+
+### S6.1 部门实体映射验收
+
+2026-12-22 按作者委托补全[部门实体](../../apps/api/src/modules/organization/department.entity.ts)。初稿把一对一关联写在 `managerId` 上，TypeORM 无法找到关联目标。修正后，部门名有独立唯一约束，`managerId` 和 `manager` 共用可空的 `manager_id`。一对一关系只生成一项主管唯一约束，外键引用 `employees.id`，删除规则为 `SET NULL`。
+
+首次构建成功，但用 Node 先导入部门实体时，[员工实体](../../apps/api/src/modules/organization/employee.entity.ts#L36)提前读取尚未初始化的部门类。将关联属性类型改为 `Relation<DepartmentEntity>` 后，分别以部门、员工为入口加载构建产物均通过。员工所属部门仍是必填的多对一关系，删除规则保持 `RESTRICT`。
+
+| 检查 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot` | 单测 226/226 通过，含[部门映射](../../apps/api/test/unit/department-entity.spec.ts) 4 项和复用[离线映射工具](../../apps/api/test/support/offline-typeorm.ts)的角色权限测试 |
+| 根目录运行 `pnpm --filter @xinghe/api run test:e2e` | 现有接口测试 131/131 通过 |
+| API 的 `typecheck`、`lint`、`build` 和改动文件的 Prettier 检查 | 通过。离线检查构建产物生成的 SQL，单查部门可读取主管编号，左连接能按主管编号匹配员工 |
+| 数据库与页面 | 本步未新增或执行迁移。部门查询和新增已引用 `manager_id`，旧表还缺少该列。约束实际生效、权限初始化、部门接口和页面留待后续验证 |
