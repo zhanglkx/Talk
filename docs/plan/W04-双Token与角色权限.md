@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S6.1 部门维护](#s61-部门维护)第 1 步[部门实体映射](#s61-部门实体映射验收)已通过。下一步是迁移与授权，把部门约束和[四项权限](#s61-部门权限设计评审)落到数据库。
+[S6.1 部门维护](#s61-部门维护)第 2 步[迁移与授权](#s61-部门迁移与授权验收)已通过。下一步是部门接口与页面。
 
 ## 目标与验收
 
@@ -252,7 +252,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 小步 | 完成标准 | 提示 |
 | --- | --- | --- |
 | [1. 部门实体映射](#s61-部门实体映射验收) | 部门名唯一，主管外键可空且非空值唯一。主管 ID 和关联属性共用一列，现有员工所属部门关系保持不变 | 对照[部门实体](../../apps/api/src/modules/organization/department.entity.ts)和[员工所属部门](../../apps/api/src/modules/organization/employee.entity.ts#L29) |
-| 2. 迁移与授权 | 新迁移保留已有部门和员工，落实唯一约束、外键和[四项权限](#s61-部门权限设计评审)。在专用库验证升级和回滚 | 核对空缺主管和初始授权 |
+| [2. 迁移与授权](#s61-部门迁移与授权验收) | 新迁移保留已有部门和员工，落实唯一约束、外键和[四项权限](#s61-部门权限设计评审)。在专用库验证升级和回滚 | 核对空缺主管和初始授权 |
 | 3. 部门接口与页面 | 按权限查询、新增和改名，支持首次任命和更换。拒绝不合格候选人，并发修改不覆盖，错误反馈符合[约定](#s61-部门错误码设计评审) | 核对无主管部门、同名员工和打开弹窗后员工状态变化的情况 |
 
 ## 业务边界
@@ -1303,3 +1303,18 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 根目录运行 `pnpm --filter @xinghe/api run test:e2e` | 现有接口测试 131/131 通过 |
 | API 的 `typecheck`、`lint`、`build` 和改动文件的 Prettier 检查 | 通过。离线检查构建产物生成的 SQL，单查部门可读取主管编号，左连接能按主管编号匹配员工 |
 | 数据库与页面 | 本步未新增或执行迁移。部门查询和新增已引用 `manager_id`，旧表还缺少该列。约束实际生效、权限初始化、部门接口和页面留待后续验证 |
+
+### S6.1 部门迁移与授权验收
+
+2026-12-22 按作者委托完成[第八条迁移](../../apps/api/src/database/migrations/1797948623377-AddDepartmentManagerAndPermissions.ts)和[部门权限码](../../apps/api/src/modules/rbac/require-permission.decorator.ts#L9)。在本机 `expense_test` 运行 `migration:show`，发现已执行 6/7，先用 `migration:run --transaction all` 补齐第七条，给原有 50 名启用员工分配基础角色。前七个迁移文件保持不变。
+
+**第 2 步通过。** 生成迁移后首次测试发现缺少初始授权，自动生成的唯一约束名也与约定不符。补入四项授权，明确部门名、主管编号两项唯一约束的名称，拒绝给缺失或已停用的管理员角色授权。修复旧版表测试未包含 `manager_id` 的问题，[历史迁移测试](../../apps/api/test/support/legacy-department.ts)按当时的列写入，使用新版实体的测试补齐迁移。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 明确指定测试环境和专用库，通过 API 脚本执行 `migration:generate src/database/migrations/AddDepartmentManagerAndPermissions`、`migration:run --transaction all`、`migration:show` 和同路径的 `migration:generate --check` | 8/8 已执行，表结构与实体一致。升级前后的数据摘要一致，4 个部门和 50 名员工原有字段不变，4 个主管位置均为空。第七条建立的角色、员工角色和原有权限、授权均未改变 |
+| [部门迁移测试](../../apps/api/test/department-migration.integration-spec.ts)在临时空间运行升级、回滚和再次升级 | 8/8 通过。覆盖部门重名、主管唯一、员工外键、删除主管后置空、管理员角色异常和权限码冲突。回滚仅移除本次新增列、约束、权限和对应授权，保留同前缀的其他权限 |
+| [权限查询](../../apps/api/test/permission-service.integration-spec.ts#L99)及实际授权复核 | 四项权限只授予 `ADMIN`，查询部门和设置主管受保护。真实权限查询验证管理员可用、普通员工不可用。专用库公共表中尚无员工担任管理员，本次未指定人选 |
+| `pnpm --filter @xinghe/api run test:integration`、`test:e2e`，在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot` | 集成测试 207/207、接口测试 131/131、单测 226/226 通过。API 类型检查、lint、构建和改动文件 Prettier 检查通过 |
+
+开发库未改动。部门接口、页面和主管任命时的资格校验、并发冲突处理留到第 3 步。
