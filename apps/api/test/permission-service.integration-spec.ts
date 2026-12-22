@@ -4,6 +4,7 @@ import { readTestDatabaseConnection } from '@/config/test-database.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
+import { AddDepartmentManagerAndPermissions1797948623377 } from '@/database/migrations/1797948623377-AddDepartmentManagerAndPermissions.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 import { EmployeeRoleEntity } from '@/modules/rbac/employee-role.entity.js'
@@ -11,6 +12,7 @@ import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
 import { PermissionService } from '@/modules/rbac/permission.service.js'
 import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
+import { insertLegacyDepartment } from './support/legacy-department.js'
 
 describe('员工当前生效的权限（PostgreSQL）', () => {
   // 服务可以自行取连接，确保所有连接都只能访问这组测试创建的表。
@@ -51,7 +53,7 @@ describe('员工当前生效的权限（PostgreSQL）', () => {
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
       await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       const departmentId = randomUUIDv7()
-      await runner.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
+      await insertLegacyDepartment(runner.manager, departmentId)
       await runner.manager.insert(
         EmployeeEntity,
         [employee, admin].map((id) => ({
@@ -65,6 +67,7 @@ describe('员工当前生效的权限（PostgreSQL）', () => {
       )
       // 迁移给两人授予基础角色，只给其中一人额外授予管理员。
       await new CreateRbacTables1797692419263().up(runner)
+      await new AddDepartmentManagerAndPermissions1797948623377().up(runner)
       adminRole = (await runner.manager.findOneByOrFail(RoleEntity, { code: 'ADMIN' })).id
       createPermission = (
         await runner.manager.findOneByOrFail(PermissionEntity, { code: 'expense_type:create' })
@@ -91,6 +94,16 @@ describe('员工当前生效的权限（PostgreSQL）', () => {
     ['没有员工角色关联的身份查询', randomUUIDv7(), 'expense_type:read', false],
   ] as const)('%s，预期返回布尔值', async (_, id, code, expected) => {
     await expect(service.hasPermission(id, code)).resolves.toBe(expected)
+  })
+
+  it.each([
+    'department:read',
+    'department:create',
+    'department:update',
+    'department:set_manager',
+  ] as const)('初始只有管理员拥有 %s', async (code) => {
+    await expect(service.hasPermission(admin, code)).resolves.toBe(true)
+    await expect(service.hasPermission(employee, code)).resolves.toBe(false)
   })
 
   it('撤销个人管理员角色后，仍可查询但不能新增', async () => {

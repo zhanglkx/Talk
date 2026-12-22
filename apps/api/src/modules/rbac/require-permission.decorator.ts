@@ -6,6 +6,10 @@ export type PermissionCode =
   | 'expense_type:update'
   | 'expense_type:disable'
   | 'expense_type:enable'
+  | 'department:read'
+  | 'department:create'
+  | 'department:update'
+  | 'department:set_manager'
   | 'role:assign'
 
 export const REQUIRED_PERMISSION_KEY = 'requiredPermission'
