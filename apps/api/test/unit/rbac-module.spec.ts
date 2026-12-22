@@ -10,22 +10,7 @@ import { PermissionEntity } from '@/modules/rbac/permission.entity.js'
 import { RolePermissionEntity } from '@/modules/rbac/role-permission.entity.js'
 import { RoleEntity } from '@/modules/rbac/role.entity.js'
 import { apiWithoutDatabase } from '../support/http.js'
-import { offlineTypeOrmModule } from '../support/offline-typeorm.js'
-
-// 只运行 TypeORM 的实体映射校验，不连接数据库。
-class OfflineDataSource extends DataSource {
-  async buildMappings() {
-    await this.buildMetadatas()
-  }
-}
-
-function uniqueKeys(entity: EntityMetadata) {
-  const keys = [
-    ...entity.uniques,
-    ...entity.indices.filter((index) => index.isUnique && !index.where),
-  ]
-  return keys.map((key) => key.columns.map((column) => column.databaseName))
-}
+import { OfflineDataSource, offlineTypeOrmModule, uniqueKeys } from '../support/offline-typeorm.js'
 
 describe('角色实体', () => {
   let role: EntityMetadata
