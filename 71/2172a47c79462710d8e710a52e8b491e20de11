@@ -1,0 +1,31 @@
+apps/api/test/unit/department-entity.spec.ts
+  s_19289f25b91fda::t_6e0beafaa606e3 1-53
+apps/api/src/modules/organization/employee.entity.ts
+  s_19289f25b91fda::t_c23b9b7f8567ee 34,37
+  s_19289f25b91fda::t_6e0beafaa606e3 2
+apps/api/src/modules/organization/department.entity.ts
+  s_19289f25b91fda::t_6e0beafaa606e3 17-18
+  h_67f487dacd1d7d 12
+  s_19289f25b91fda::t_9823108cd8f7e4 1-2,5,13-16,19-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.56-trip",
+  "base_commit_sha": "712172a47c79462710d8e710a52e8b491e20de11",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_19289f25b91fda": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d6e-da1a-76a1-a5c3-bb21ea73c037",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
