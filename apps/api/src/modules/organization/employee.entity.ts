@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn, Unique } from 'typeorm'
+import type { Relation } from 'typeorm'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 
 @Entity({ name: 'employees' })
@@ -30,7 +31,8 @@ export class EmployeeEntity {
 
   // departmentId 和 department 共用 department_id。只需要部门 ID 时无需联表。
   // 保留仍有员工的部门，防止删除部门时连带删除员工或让员工失去归属。
+  // 两个实体互相引用，用 Relation 避免加载时提前读取尚未初始化的部门类。
   @ManyToOne(() => DepartmentEntity, { nullable: false, onDelete: 'RESTRICT', onUpdate: 'CASCADE' })
   @JoinColumn({ name: 'department_id', foreignKeyConstraintName: 'fk_employees_department' })
-  department: DepartmentEntity
+  department: Relation<DepartmentEntity>
 }
