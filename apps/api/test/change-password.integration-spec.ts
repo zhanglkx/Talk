@@ -23,6 +23,7 @@ import { ExpenseReportEntity } from '@/modules/expense-reports/expense-report.en
 import { ExpenseTypeEntity } from '@/modules/expense-types/expense-type.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { insertLegacyDepartment } from './support/legacy-department.js'
 
 type Credentials = { accessToken: string; cookie: string }
 
@@ -72,7 +73,7 @@ describe('首次改密接口的并发与回滚（PostgreSQL）', () => {
     created = true
     expect(await db.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
     await db.runMigrations()
-    await db.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
+    await insertLegacyDepartment(db.manager, departmentId)
     passwordHash = await hashPassword(original)
     const { AppModule } = await import('@/app.module.js')
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })

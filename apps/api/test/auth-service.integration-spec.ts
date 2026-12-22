@@ -15,6 +15,7 @@ import { AuthService } from '@/modules/auth/auth.service.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { insertLegacyDepartment } from './support/legacy-department.js'
 
 describe('认证服务（PostgreSQL）', () => {
   // 服务会自己开启事务，连接池里的每个连接都要指向同一个隔离空间。
@@ -49,7 +50,7 @@ describe('认证服务（PostgreSQL）', () => {
       await new CreateAuthSessionsAndRefreshTokens1797391945077().up(runner)
       await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       const departmentId = randomUUIDv7()
-      await runner.manager.insert(DepartmentEntity, { id: departmentId, name: '测试部门' })
+      await insertLegacyDepartment(runner.manager, departmentId)
       for (const uid of [activeUid, disabledUid]) {
         await runner.manager.insert(EmployeeEntity, {
           id: uid === activeUid ? activeId : randomUUIDv7(),

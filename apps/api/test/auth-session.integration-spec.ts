@@ -8,6 +8,7 @@ import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { insertLegacyDepartment } from './support/legacy-department.js'
 
 describe('登录会话和刷新凭证（PostgreSQL）', () => {
   let app: TestingModule
@@ -72,11 +73,13 @@ describe('登录会话和刷新凭证（PostgreSQL）', () => {
     await runner.query(`SET LOCAL search_path TO "${schema}"`)
     expect(await runner.query('SELECT current_schema() AS name')).toEqual([{ name: schema }])
     await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+    const departmentId = randomUUIDv7()
+    await insertLegacyDepartment(runner.manager, departmentId)
     // 回放会话迁移时员工表仍是 W03 版本，不能用包含后续新增列的实体写入。
     await runner.query(
       `INSERT INTO employees (id, uid, password_hash, user_name, department_id)
        VALUES ($1, $2, 'test-hash', '测试员工', $3)`,
-      [employeeId, randomUUIDv7(), await createDepartment()],
+      [employeeId, randomUUIDv7(), departmentId],
     )
     const migration = new CreateAuthSessionsAndRefreshTokens1797391945077()
     for (const step of ['up', 'down', 'up'] as const) {
