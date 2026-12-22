@@ -14,6 +14,7 @@ import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migration
 import { CreateAuthSessionsAndRefreshTokens1797391945077 } from '@/database/migrations/1797391945077-CreateAuthSessionsAndRefreshTokens.js'
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
+import { AddDepartmentManagerAndPermissions1797948623377 } from '@/database/migrations/1797948623377-AddDepartmentManagerAndPermissions.js'
 import { AuthSessionEntity } from '@/modules/auth/auth-session.entity.js'
 import { RefreshTokenEntity } from '@/modules/auth/refresh-token.entity.js'
 import { ExpenseReportItemEntity } from '@/modules/expense-reports/expense-report-item.entity.js'
@@ -58,6 +59,7 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
       CreateAuthSessionsAndRefreshTokens1797391945077,
       AddEmployeeInitialPasswordStatus1797498204967,
       CreateRbacTables1797692419263,
+      AddDepartmentManagerAndPermissions1797948623377,
     ],
   })
   const employee = randomUUIDv7()

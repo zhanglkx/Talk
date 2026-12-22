@@ -8,11 +8,14 @@ import { NameExpenseTypesPrimaryKey1793353278841 } from '@/database/migrations/1
 import { CreateExpenseReports1795613331721 } from '@/database/migrations/1795613331721-CreateExpenseReports.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
+import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
+import { AddDepartmentManagerAndPermissions1797948623377 } from '@/database/migrations/1797948623377-AddDepartmentManagerAndPermissions.js'
 import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
+import { insertLegacyDepartment } from './support/legacy-department.js'
 
 describe('员工与部门（PostgreSQL）', () => {
   let moduleRef: TestingModule | undefined
@@ -90,8 +93,8 @@ describe('员工与部门（PostgreSQL）', () => {
 
     it('只补齐缺少的部门，保留已改名的研发部和其他部门', async () => {
       const repository = runner.manager.getRepository(DepartmentEntity)
-      const renamed = { id: demoDepartments.engineering.id, name: '研发中心' }
-      const other = { id: randomUUIDv7(), name: '测试部' }
+      const renamed = { id: demoDepartments.engineering.id, name: '研发中心', managerId: null }
+      const other = { id: randomUUIDv7(), name: '测试部', managerId: null }
       await repository.insert([renamed, other])
 
       await seedDepartments(repository)
@@ -107,12 +110,14 @@ describe('员工与部门（PostgreSQL）', () => {
   it('首次改密列升级、回滚和再次升级均保留原有 50 人的密码哈希', async () => {
     await useIsolatedSchema()
     await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+    const departmentId = randomUUIDv7()
+    await insertLegacyDepartment(runner.manager, departmentId)
     // 旧表没有改密列。为每个员工生成不同的占位哈希，按原始 ID 核对。
     await runner.query(
       `INSERT INTO employees (id, uid, password_hash, user_name, department_id)
        SELECT gen_random_uuid(), 'test-' || n, 'hash-' || n, '测试员工' || n, $1
        FROM generate_series(1, 50) AS n`,
-      [await createDepartment()],
+      [departmentId],
     )
     await runner.query(
       'CREATE TEMP TABLE previous_employees ON COMMIT DROP AS SELECT id, password_hash FROM employees',
@@ -153,6 +158,8 @@ describe('员工与部门（PostgreSQL）', () => {
       await useIsolatedSchema()
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
       await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
+      await new CreateRbacTables1797692419263().up(runner)
+      await new AddDepartmentManagerAndPermissions1797948623377().up(runner)
       await seedDepartments(runner.manager.getRepository(DepartmentEntity))
       repository = runner.manager.getRepository(EmployeeEntity)
     })

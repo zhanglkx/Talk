@@ -7,6 +7,7 @@ import { initAdmin } from '@/database/init-admin.js'
 import { CreateDepartmentsAndEmployees1797058223246 } from '@/database/migrations/1797058223246-CreateDepartmentsAndEmployees.js'
 import { AddEmployeeInitialPasswordStatus1797498204967 } from '@/database/migrations/1797498204967-AddEmployeeInitialPasswordStatus.js'
 import { CreateRbacTables1797692419263 } from '@/database/migrations/1797692419263-CreateRbacTables.js'
+import { AddDepartmentManagerAndPermissions1797948623377 } from '@/database/migrations/1797948623377-AddDepartmentManagerAndPermissions.js'
 import { demoAdminUid, demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDemoData } from '@/database/seed-demo-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
@@ -56,6 +57,7 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
       await new CreateDepartmentsAndEmployees1797058223246().up(runner)
       await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
       await new CreateRbacTables1797692419263().up(runner)
+      await new AddDepartmentManagerAndPermissions1797948623377().up(runner)
     } finally {
       await runner.release()
     }
@@ -172,7 +174,7 @@ describe('演示数据与首位管理员初始化（PostgreSQL）', () => {
   })
 
   it('员工身份冲突时撤销本次补齐的部门，保留原有部门和员工', async () => {
-    const original = { id: demoDepartments.engineering.id, name: '已改名的研发部' }
+    const original = { id: demoDepartments.engineering.id, name: '已改名的研发部', managerId: null }
     await fixture.manager.insert(DepartmentEntity, original)
     await fixture.manager.insert(EmployeeEntity, {
       id: randomUUIDv7(),
