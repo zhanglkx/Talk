@@ -14,6 +14,7 @@ import { demoDepartments, demoEmployees } from '@/database/seed-data.js'
 import { seedDepartments } from '@/database/seed-departments.js'
 import { seedEmployees } from '@/database/seed-employees.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
+import { DepartmentsService } from '@/modules/organization/departments.service.js'
 import { EmployeeEntity } from '@/modules/organization/employee.entity.js'
 import { insertLegacyDepartment } from './support/legacy-department.js'
 
@@ -149,17 +150,48 @@ describe('员工与部门（PostgreSQL）', () => {
     }
   })
 
+  async function createOrganizationTables() {
+    await useIsolatedSchema()
+    await new CreateDepartmentsAndEmployees1797058223246().up(runner)
+    await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
+    await new CreateRbacTables1797692419263().up(runner)
+    await new AddDepartmentManagerAndPermissions1797948623377().up(runner)
+  }
+
+  describe('部门列表', () => {
+    let service: DepartmentsService
+
+    beforeEach(async () => {
+      await createOrganizationTables()
+      service = new DepartmentsService(runner.manager.getRepository(DepartmentEntity))
+    })
+
+    it('没有部门时返回空数组', async () => {
+      await expect(service.findAll()).resolves.toStrictEqual([])
+    })
+
+    it('按名称排列，保留空缺主管的部门，只返回指定主管的 ID 和姓名', async () => {
+      const vacant = { id: randomUUIDv7(), name: 'B 部门' }
+      const staffed = { id: randomUUIDv7(), name: 'A 部门' }
+      await runner.manager.insert(DepartmentEntity, [vacant, staffed])
+      const manager = { ...employee(staffed.id), userName: '员工乙' }
+      await runner.manager.insert(EmployeeEntity, [employee(staffed.id), manager])
+      await runner.manager.update(DepartmentEntity, staffed.id, { managerId: manager.id })
+
+      await expect(service.findAll()).resolves.toStrictEqual([
+        { ...staffed, managerId: manager.id, managerName: manager.userName },
+        { ...vacant, managerId: null, managerName: null },
+      ])
+    })
+  })
+
   // 逐一生成并验证整批员工的 Argon2 哈希，为较慢的测试机留出时间。
   describe('初始化演示员工', { timeout: 30_000 }, () => {
     let repository: Repository<EmployeeEntity>
     const { alice: first, bob: second } = demoEmployees
 
     beforeEach(async () => {
-      await useIsolatedSchema()
-      await new CreateDepartmentsAndEmployees1797058223246().up(runner)
-      await new AddEmployeeInitialPasswordStatus1797498204967().up(runner)
-      await new CreateRbacTables1797692419263().up(runner)
-      await new AddDepartmentManagerAndPermissions1797948623377().up(runner)
+      await createOrganizationTables()
       await seedDepartments(runner.manager.getRepository(DepartmentEntity))
       repository = runner.manager.getRepository(EmployeeEntity)
     })
