@@ -193,10 +193,16 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
     expect(await repository.findOneByOrFail({ id })).toMatchObject({ enabled: true })
   })
 
-  it('撤销个人管理员角色后，原凭证立即失去新增权限，仍可查询', async () => {
+  it('撤销管理员角色后，原凭证仍可查报销类型，但不能新增类型或查询部门', async () => {
     const client = applicants.requestAs(app, secondAdmin)
+    const departments = '/api/v1/departments'
+    const { body } = await client.get(departments).expect(200)
+    expect(body.data).toStrictEqual([
+      { id: expect.any(String), name: expect.any(String), managerId: null, managerName: null },
+    ])
     await client.post(types).send({ name: '培训' }).expect(201)
     await db.manager.delete(EmployeeRoleEntity, { employeeId: secondAdmin, roleId: adminRoleId })
+    await expectDenied(client.get(departments))
     await expectDenied(client.post(types).send({ name: '再次培训' }))
     await client.get(types).expect(200)
   })
