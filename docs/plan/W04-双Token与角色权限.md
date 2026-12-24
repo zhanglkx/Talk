@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S6.1 部门维护](#s61-部门维护)第 2 步[迁移与授权](#s61-部门迁移与授权验收)已通过。下一步是部门接口与页面。
+[S6.1 部门维护](#s61-部门维护)第 3 步进行中。[部门列表查询](#s61-部门列表查询验收)已通过，下一项是新增部门。
 
 ## 目标与验收
 
@@ -1318,3 +1318,19 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | `pnpm --filter @xinghe/api run test:integration`、`test:e2e`，在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot` | 集成测试 207/207、接口测试 131/131、单测 226/226 通过。API 类型检查、lint、构建和改动文件 Prettier 检查通过 |
 
 开发库未改动。部门接口、页面和主管任命时的资格校验、并发冲突处理留到第 3 步。
+
+### S6.1 部门列表查询验收
+
+2026-12-24 **列表查询通过，仍在第 3 步。** [部门接口](../../apps/api/src/modules/organization/departments.controller.ts) `GET /api/v1/departments` 要求 `department:read`。[查询服务](../../apps/api/src/modules/organization/departments.service.ts)按部门名称升序返回 `id`、`name`、`managerId` 和 `managerName`。左连接保留没有主管的部门，后两项均为 `null`。
+
+首次运行角色权限模块测试时，Nest 拒绝导出未注册的 `AuthService`。修正后由组织模块引入角色权限模块，复用其导出的 `PermissionService`。移除与登录模块重复且无人引用的公开路由装饰器，保留 [Public](../../apps/api/src/modules/auth/public.decorator.ts) 和 [RequirePermission](../../apps/api/src/modules/rbac/require-permission.decorator.ts)。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot`，接口测试追加 `--config ./vitest.config.e2e.ts` | 单测 226/226、接口 134/134 通过。[部门接口测试](../../apps/api/test/departments.e2e-spec.ts)验证未登录返回 401、无权限返回 403 和业务码 40302、成功响应与 OpenAPI 一致 |
+| 本机 `expense_test` 运行 `pnpm --filter @xinghe/api run test:integration` | 此机首次运行补齐第八条迁移，复跑无待执行迁移。209/209 通过。[部门查询](../../apps/api/test/organization.integration-spec.ts#L161)覆盖空列表、排序、主管空缺和同部门多人。[撤权测试](../../apps/api/test/expense-type-permissions.integration-spec.ts#L196)验证同一凭证撤权前可查部门，撤权后立即被拒绝，仍能读报销类型 |
+| 测试环境启动 API，执行 `pnpm --filter @xinghe/web run api:generate`、Web 测试、`pnpm typecheck`、`pnpm lint` 和改动文件 Prettier 检查 | [Web 类型](../../apps/web/src/generated/openapi.ts)已更新。Web 110/110 通过，两端静态检查及构建通过。Vite 构建关闭环境文件加载，仍提示一个 524.64 kB 的文件超过 500 kB |
+
+未改开发库。新增部门、改名、主管候选人、任命与更换、并发冲突处理和页面联调尚未验收。
+
+2026-12-24 提交前在独立副本中复验，API 单测 226/226、接口测试 134/134、本机 `expense_test` 集成测试 209/209、Web 测试 110/110 通过。用测试环境 API 返回的 OpenAPI 文档运行 `openapi-typescript` 和 Prettier，生成文件与待提交版本逐字节一致。首次在副本运行 Web lint 时误扫依赖目录，改为检查项目源码、测试和配置后通过，原仓库的 `pnpm --filter @xinghe/web run lint` 也通过。两端构建和类型检查通过，Vite 仍提示产物大小超出 500 kB。
