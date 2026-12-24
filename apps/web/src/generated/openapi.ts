@@ -20,6 +20,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/departments': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * 查询部门列表
+     * @description 需要 department:read 权限。
+     */
+    get: operations['DepartmentsController_findAll']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/expense-types': {
     parameters: {
       query?: never
@@ -226,6 +246,14 @@ export interface components {
       /** @enum {string} */
       status: 'ok'
     }
+    DepartmentModel: {
+      /** Format: uuid */
+      id: string
+      name: string
+      /** Format: uuid */
+      managerId: string | null
+      managerName: string | null
+    }
     FieldErrorModel: {
       /**
        * @example [
@@ -338,6 +366,65 @@ export interface operations {
             /** Format: uuid */
             requestId: string
           }
+        }
+      }
+    }
+  }
+  DepartmentsController_findAll: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description 按部门名称升序排列，主管空缺时主管 ID 和姓名均为 null */
+      200: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            data: components['schemas']['DepartmentModel'][]
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 请重新登录 */
+      401: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请先修改初始密码（40301）或没有操作权限（40302） */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 服务器内部错误 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
         }
       }
     }
