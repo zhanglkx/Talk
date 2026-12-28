@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S6.1 部门维护](#s61-部门维护)第 3 步进行中。[部门列表查询](#s61-部门列表查询验收)已通过，下一项是新增部门。
+[S6.1 部门维护](#s61-部门维护)第 3 步进行中。[部门列表查询](#s61-部门列表查询验收)和[新增部门接口](#s61-新增部门接口验收)已通过，下一项是修改部门名称。
 
 ## 目标与验收
 
@@ -1334,3 +1334,41 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 未改开发库。新增部门、改名、主管候选人、任命与更换、并发冲突处理和页面联调尚未验收。
 
 2026-12-24 提交前在独立副本中复验，API 单测 226/226、接口测试 134/134、本机 `expense_test` 集成测试 209/209、Web 测试 110/110 通过。用测试环境 API 返回的 OpenAPI 文档运行 `openapi-typescript` 和 Prettier，生成文件与待提交版本逐字节一致。首次在副本运行 Web lint 时误扫依赖目录，改为检查项目源码、测试和配置后通过，原仓库的 `pnpm --filter @xinghe/web run lint` 也通过。两端构建和类型检查通过，Vite 仍提示产物大小超出 500 kB。
+
+### S6.1 新增部门草稿评审
+
+2026-12-28 **未通过，仍在第 3 步。** 检查未提交的[请求校验](../../apps/api/src/modules/organization/DTO/create-department.dto.ts)、[部门接口](../../apps/api/src/modules/organization/departments.controller.ts)和[部门服务](../../apps/api/src/modules/organization/departments.service.ts)。拟用 `POST /api/v1/departments`，当前多了 `/create`，缺少 `department:create` 权限声明和新增操作的 OpenAPI 说明。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 根目录运行 `pnpm --filter @xinghe/api typecheck` 和 `pnpm --filter @xinghe/api lint` | 均失败。Controller 第 21 行的请求体装饰器语法错误。另查 TypeScript 语义诊断，发现类型导入方式、类型名大小写和已有测试构造服务时的参数数量不匹配 |
+| 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache test/unit/create-department.dto.spec.ts test/unit/department-entity.spec.ts` | 实体 4/4 通过。[新增请求](../../apps/api/test/unit/create-department.dto.spec.ts) 5/7 通过。沿用了报销类型的 20 字限制，21 字和 100 字的合法部门名被拒绝 |
+| 同一 Vitest 命令改用 `--config ./vitest.config.e2e.ts test/departments.e2e-spec.ts` | [部门接口](../../apps/api/test/departments.e2e-spec.ts)加载时因上述语法错误失败，列表 3 项和新增 3 项均未执行 |
+| Node 离线加载服务和守卫，用 Nest 测试模块和模拟仓库核对 | 服务端数据源无法满足来自 `typeorm/browser` 的依赖。缺少权限声明时守卫拒绝请求。手动构造服务后，传字符串会丢失名称，传请求对象时返回成功却没有写入，重名抛出普通错误。预查重和并发写入冲突都应返回 409、业务码 `40902` |
+| 用 psql 检查本机 `expense_test` | 默认端口拒绝连接，未验证实际写入和并发重名。未改后端业务源码或数据库 |
+
+### S6.1 新增部门复查
+
+2026-12-28 **未通过，仍在第 3 步。** 未提交的接口已改为 `POST /api/v1/departments`，权限、请求体校验和 100 字上限通过。Controller 与 Service 现在都用部门名字符串，已修正上次测试里要求传对象的断言，并按新的构造参数调整了列表测试。未改后端业务源码。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `pnpm typecheck`、`pnpm lint`、`NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot`，另在根目录检查改动文件的 Prettier 格式 | 类型检查、格式和单测 233/233 通过。Lint 仍提示[部门服务](../../apps/api/src/modules/organization/departments.service.ts#L6)中 `CreateDepartmentDto` 和 `res` 未使用 |
+| 上述 Vitest 命令追加 `--config ./vitest.config.e2e.ts` | 137/138 通过。唯一未通过的是[新增接口文档](../../apps/api/test/departments.e2e-spec.ts#L71)。请求体已有，缺少登录认证声明和 201、409 的响应结构 |
+| 启动本机 PostgreSQL 18，指定 `expense_test`，上述 Vitest 命令使用 `--config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts test/organization.integration-spec.ts` | 30/33 通过。[新增部门 3 项](../../apps/api/test/expense-type-permissions.integration-spec.ts#L210)均失败。新增返回 201，查表和列表都没有该部门。已有重名返回 500 和业务码 500。并发两次均返回 201，实际新增 0 条 |
+
+[服务](../../apps/api/src/modules/organization/departments.service.ts#L31)只构造实体，尚未执行写入。需在写入成功后返回，并把预查重和部门名唯一约束冲突统一转为 409、业务码 `40902`。本次尚未触发真实并发写入冲突。测试后确认临时空间已清理，公共表仍为 4 个部门、50 名员工。未运行其他数据库集成测试或前端联调。
+
+### S6.1 新增部门接口验收
+
+2026-12-28 **新增接口通过，仍在第 3 步。** 按作者委托修复[新增部门](../../apps/api/src/modules/organization/departments.service.ts#L31)。原先只构造对象就返回成功。现在复用部门仓库，等待数据库写入后返回 201。返回值沿用部门列表的四个字段，主管编号和姓名均为 `null`。数据库写入时直接检查部门名唯一约束，已有重名和并发重名均返回 409、业务码 `40902`。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot`，接口测试追加 `--config ./vitest.config.e2e.ts` | 单测 233/233、接口 138/138 通过。[部门接口](../../apps/api/test/departments.e2e-spec.ts)复核未登录、权限不足、请求校验、成功响应和 OpenAPI。另用构建产物模拟 4 种数据库错误，只有部门名唯一冲突转为重名提示 |
+| 本机 `expense_test` 先单独复测失败场景，再运行 `pnpm --filter @xinghe/api run test:integration` | 无待执行迁移，213/213 通过。[新增部门](../../apps/api/test/expense-type-permissions.integration-spec.ts#L210)验证普通员工被拒且未写入，管理员新增后的响应、查表和列表一致，重名保留原部门，并发两次得到 201 和 409，数据库只保留成功的那一条 |
+| 测试环境启动本机 API，运行 `pnpm --filter @xinghe/web run api:generate` 和 `pnpm --filter @xinghe/web run test`，再核对两端构建、`pnpm typecheck`、`pnpm lint` 和改动文件的 Prettier 格式 | [前端接口类型](../../apps/web/src/generated/openapi.ts)已生成，Web 110/110 通过，静态检查和构建通过。Vite 构建关闭环境文件加载，仍提示已有的 524.64 kB 文件超过 500 kB |
+
+测试后核对公共表仍为 4 个部门、50 名员工，权限测试临时空间已清理。未改开发库。部门改名、主管设置和页面联调尚未验收。
+
+2026-12-28 提交前复验，`pnpm typecheck` 通过。按上表的 Vitest 命令指定部门请求和实体单测、部门接口测试，并在本机 `expense_test` 筛选「新增部门、部门列表、撤销管理员角色」，分别通过 11/11、7/7、7/7。
