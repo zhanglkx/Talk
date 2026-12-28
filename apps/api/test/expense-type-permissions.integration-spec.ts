@@ -207,6 +207,67 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
     await client.get(types).expect(200)
   })
 
+  describe('新增部门', () => {
+    const path = '/api/v1/departments'
+    const departments = db.getRepository(DepartmentEntity)
+    const name = '技术部'
+
+    afterEach(async () => {
+      // 这个临时空间还用于验证撤权，新增的部门不能改变其他用例看到的列表。
+      await departments.delete({ name })
+    })
+
+    it('普通员工不能新增部门，拒绝后没有写入', async () => {
+      const response = await applicants
+        .requestAs(app, employee)
+        .post(path)
+        .send({ name })
+        .expect(403)
+      expect(response.body.code).toBe(40302)
+      expect(await departments.countBy({ name })).toBe(0)
+    })
+
+    it('管理员新增后能在数据库和列表查到同一部门，主管空缺', async () => {
+      const client = applicants.requestAs(app, admin)
+      const created = await client
+        .post(path)
+        .send({ name: ` ${name} ` })
+        .expect(201)
+      expect(created.body).toStrictEqual({
+        data: { id: expect.any(String), name, managerId: null, managerName: null },
+        requestId: created.get('X-Request-Id'),
+      })
+      // 只断言 201 会漏掉服务返回成功却没有写库的情况。
+      expect(await departments.findBy({ name })).toEqual([
+        { id: created.body.data.id, name, managerId: null },
+      ])
+      const { body } = await client.get(path).expect(200)
+      expect(body.data).toContainEqual(created.body.data)
+    })
+
+    it('已有同名部门时返回 40902，原部门保持不变', async () => {
+      const original = { id: randomUUIDv7(), name, managerId: null }
+      await departments.insert(original)
+      const response = await applicants.requestAs(app, admin).post(path).send({ name }).expect(409)
+      expect(response.body).toStrictEqual({
+        code: 40902,
+        message: '部门名称已存在',
+        requestId: response.get('X-Request-Id'),
+      })
+      expect(await departments.findBy({ name })).toEqual([original])
+    })
+
+    it('并发新增同名部门只成功一次，另一次返回 40902', async () => {
+      const submit = () => applicants.requestAs(app, admin).post(path).send({ name })
+      const responses = await Promise.all([submit(), submit()])
+      const [created, conflict] = responses.sort((a, b) => a.status - b.status)
+      expect([created.status, conflict.status, conflict.body.code]).toEqual([201, 409, 40902])
+      expect(await departments.findBy({ name })).toEqual([
+        { id: created.body.data.id, name, managerId: null },
+      ])
+    })
+  })
+
   it('只撤销角色的新增权限后，原凭证不能新增，仍能修改', async () => {
     const client = applicants.requestAs(app, admin)
     const { body } = await client.post(types).send({ name: '办公' }).expect(201)

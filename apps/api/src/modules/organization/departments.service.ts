@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common'
+import { randomUUIDv7 } from 'node:crypto'
+import { ConflictException, Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import type { Repository } from 'typeorm'
+import { isUniqueViolation } from '@/common/database/unique-violation.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import type { DepartmentModel } from '@/modules/organization/department.model.js'
+
+const DEPARTMENT_NAME_TAKEN = 40902
 
 @Injectable()
 export class DepartmentsService {
@@ -22,5 +26,21 @@ export class DepartmentsService {
       .addSelect('manager.userName', 'managerName')
       .orderBy('department.name', 'ASC')
       .getRawMany<DepartmentModel>()
+  }
+
+  async create(name: string): Promise<DepartmentModel> {
+    const id = randomUUIDv7()
+    try {
+      // 两个管理员可能同时新增同名部门，直接由数据库在写入时判重。
+      await this.departments.insert({ id, name, managerId: null })
+    } catch (error) {
+      if (isUniqueViolation(error, 'uq_departments_name')) {
+        throw new ConflictException({ code: DEPARTMENT_NAME_TAKEN, message: '部门名称已存在' })
+      }
+      throw error
+    }
+
+    // 主管由单独的任命操作设置，新部门与列表中的空缺状态保持一致。
+    return { id, name, managerId: null, managerName: null }
   }
 }

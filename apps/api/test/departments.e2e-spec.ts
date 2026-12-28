@@ -9,11 +9,12 @@ import { PermissionService } from '@/modules/rbac/permission.service.js'
 import { apiWithoutDatabase, requestAs } from './support/http.js'
 import { jsonBodyContract } from './support/openapi-contract.js'
 
-describe('部门列表 (e2e)', () => {
+describe('部门接口 (e2e)', () => {
   const path = '/api/v1/departments'
   const employeeId = randomUUIDv7()
   const hasPermission = vi.fn<PermissionService['hasPermission']>()
   const findAll = vi.fn<DepartmentsService['findAll']>()
+  const create = vi.fn<DepartmentsService['create']>()
   let app: INestApplication<App>
 
   beforeAll(async () => {
@@ -22,7 +23,7 @@ describe('部门列表 (e2e)', () => {
       .overrideProvider(PermissionService)
       .useValue({ hasPermission })
       .overrideProvider(DepartmentsService)
-      .useValue({ findAll })
+      .useValue({ findAll, create })
       .compile()
     app = fixture.createNestApplication({ logger: false })
     configureApp(app)
@@ -36,10 +37,67 @@ describe('部门列表 (e2e)', () => {
     await app?.close()
   })
 
-  it('未登录时返回 401，跳过权限检查和部门查询', async () => {
+  it('未登录时查询和新增均返回 401，跳过权限检查和部门服务', async () => {
     await request(app.getHttpServer()).get(path).expect(401)
+    await request(app.getHttpServer()).post(path).send({ name: '技术部' }).expect(401)
     expect(hasPermission).not.toHaveBeenCalled()
     expect(findAll).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('缺少新增权限时返回 40302，不调用新增服务', async () => {
+    hasPermission.mockResolvedValue(false)
+    const response = await requestAs(app, employeeId)
+      .post(path)
+      .send({ name: '技术部' })
+      .expect(403)
+    expect(hasPermission).toHaveBeenCalledExactlyOnceWith(employeeId, 'department:create')
+    expect(response.body.code).toBe(40302)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('有新增权限也不能跳过部门名校验', async () => {
+    hasPermission.mockResolvedValue(true)
+    const response = await requestAs(app, employeeId).post(path).send({ name: '  ' }).expect(400)
+    expect(response.body.fieldErrors).toContainEqual(expect.objectContaining({ path: ['name'] }))
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('有新增权限时返回 201，服务收到去除首尾空白的部门名', async () => {
+    const data = { id: randomUUIDv7(), name: '技术部', managerId: null, managerName: null }
+    hasPermission.mockResolvedValue(true)
+    create.mockResolvedValueOnce(data)
+    const response = await requestAs(app, employeeId)
+      .post(path)
+      .send({ name: ' 技术部 ' })
+      .expect(201)
+    expect(hasPermission).toHaveBeenCalledExactlyOnceWith(employeeId, 'department:create')
+    expect(create).toHaveBeenCalledExactlyOnceWith('技术部')
+    expect(response.body).toStrictEqual({ data, requestId: response.get('X-Request-Id') })
+  })
+
+  it('新增部门的 OpenAPI 声明登录认证、请求体、成功和重名响应', async () => {
+    const { body: document } = await requestAs(app, employeeId)
+      .get('/api/v1/openapi.json')
+      .expect(200)
+    const operation = document.paths[path].post
+    expect(operation.security ?? document.security ?? []).toContainEqual({ bearer: [] })
+    expect(operation.requestBody.required).toBe(true)
+    const contract = (payload: { content: Record<string, { schema: object }> }) =>
+      jsonBodyContract(payload.content['application/json'].schema, document.components.schemas)
+    const input = contract(operation.requestBody)
+    expect(input.safeParse({ name: '技术部' }).success).toBe(true)
+    expect(input.safeParse({ name: '技术部', managerId: null }).success).toBe(false)
+
+    const requestId = randomUUIDv7()
+    const data = { id: randomUUIDv7(), name: '技术部', managerId: null, managerName: null }
+    const success = contract(operation.responses['201'])
+    expect(success.safeParse({ data, requestId }).success).toBe(true)
+    expect(success.safeParse({ data: true, requestId }).success).toBe(false)
+    const conflict = contract(operation.responses['409'])
+    expect(conflict.safeParse({ code: 40902, message: '部门名称已存在', requestId }).success).toBe(
+      true,
+    )
   })
 
   it('缺少 department:read 时返回 40302，不查询部门', async () => {
