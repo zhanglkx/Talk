@@ -33,7 +33,11 @@ export interface paths {
      */
     get: operations['DepartmentsController_findAll']
     put?: never
-    post?: never
+    /**
+     * 新增部门
+     * @description 需要 department:create 权限。
+     */
+    post: operations['DepartmentsController_create']
     delete?: never
     options?: never
     head?: never
@@ -246,14 +250,6 @@ export interface components {
       /** @enum {string} */
       status: 'ok'
     }
-    DepartmentModel: {
-      /** Format: uuid */
-      id: string
-      name: string
-      /** Format: uuid */
-      managerId: string | null
-      managerName: string | null
-    }
     FieldErrorModel: {
       /**
        * @example [
@@ -271,6 +267,14 @@ export interface components {
       /** Format: uuid */
       requestId: string
       fieldErrors?: components['schemas']['FieldErrorModel'][]
+    }
+    DepartmentModel: {
+      /** Format: uuid */
+      id: string
+      name: string
+      /** Format: uuid */
+      managerId: string | null
+      managerName: string | null
     }
     ExpenseTypeModel: {
       /** Format: uuid */
@@ -407,6 +411,105 @@ export interface operations {
       }
       /** @description 请先修改初始密码（40301）或没有操作权限（40302） */
       403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 服务器内部错误 */
+      500: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+    }
+  }
+  DepartmentsController_create: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description 去除首尾空白后为 1～100 个 Unicode 码点 */
+          name: string
+        }
+      }
+    }
+    responses: {
+      /** @description 新建的部门，主管 ID 和姓名均为 null */
+      201: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            data: components['schemas']['DepartmentModel']
+            /** Format: uuid */
+            requestId: string
+          }
+        }
+      }
+      /** @description 部门名称不合法或请求体包含未知字段 */
+      400: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请重新登录 */
+      401: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请先修改初始密码（40301）或没有操作权限（40302） */
+      403: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 部门名称已存在，业务码为 40902 */
+      409: {
+        headers: {
+          /** @description 与响应体中的 requestId 相同 */
+          'X-Request-Id': string
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponseModel']
+        }
+      }
+      /** @description 请求体过大 */
+      413: {
         headers: {
           /** @description 与响应体中的 requestId 相同 */
           'X-Request-Id': string
