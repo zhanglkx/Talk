@@ -1,0 +1,43 @@
+apps/api/test/expense-type-permissions.integration-spec.ts
+  s_a1e6bfbe012f9f::t_28006a65e9b65f 306,308-311,314-318
+  s_a1e6bfbe012f9f::t_4866512c42aaef 359-363
+  s_a1e6bfbe012f9f::t_a57156565d7b39 301
+  s_a1e6bfbe012f9f::t_4875bb414551d6 204-213,299,303,307,313,329,334,339,345-358,368-371
+apps/api/src/modules/organization/DTO/update-department.dto.ts
+  s_a1e6bfbe012f9f::t_345c639b9f8c51 1-12
+apps/api/src/modules/organization/departments.openapi.ts
+  s_a1e6bfbe012f9f::t_97fbf6c64392b7 2,6-10,40-47,52,57
+  s_a1e6bfbe012f9f::t_345c639b9f8c51 53-56
+  s_a1e6bfbe012f9f::t_afefa187b84de4 48-51
+apps/api/test/departments.e2e-spec.ts
+  s_a1e6bfbe012f9f::t_5fc5b128095ec6 145-150,162,169-181
+  s_a1e6bfbe012f9f::t_4866512c42aaef 93,125-126,159-161
+  s_a1e6bfbe012f9f::t_6ae4fc13adbfe4 110,114,122-124,127,131,153-158
+apps/api/src/modules/organization/departments.controller.ts
+  h_67f487dacd1d7d 48
+  s_a1e6bfbe012f9f::t_345c639b9f8c51 18-21,50
+apps/api/src/modules/organization/departments.service.ts
+  h_67f487dacd1d7d 50,54
+  s_a1e6bfbe012f9f::t_345c639b9f8c51 8,11,49,53,56,58-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "29a99959c46a9b163349c44da8bc3dab156d548d",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_a1e6bfbe012f9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c4f3-2b5a-7900-92cc-67d522b012ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
