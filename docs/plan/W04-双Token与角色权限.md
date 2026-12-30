@@ -1,6 +1,6 @@
 # W04 双 Token 与角色权限
 
-[S6.1 部门维护](#s61-部门维护)第 3 步进行中。[部门列表查询](#s61-部门列表查询验收)和[新增部门接口](#s61-新增部门接口验收)已通过，下一项是修改部门名称。
+[S6.1 部门维护](#s61-部门维护)第 3 步进行中。[部门列表查询](#s61-部门列表查询验收)、[新增部门](#s61-新增部门接口验收)和[部门改名](#s61-部门改名接口验收)已通过。下一项是查询本部门的主管候选人。
 
 ## 目标与验收
 
@@ -244,6 +244,8 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 ### S6.1 部门维护
 
 **部门数据。** 部门名唯一。部门与主管是[可选的一对一关系](#s61-部门与主管的关系评审)。`departments.manager_id` 是可空且唯一的 UUID 外键，引用 `employees.id`，删除被引用的员工时使用 `ON DELETE SET NULL`。调岗和停用不会删除员工，仍需按[主管设置规则](#s51-部门主管的设置)处理。
+
+**新增与改名。** 新增只提交 `name`。改名时还要提交打开编辑表单时的 `oldName`。保存时用部门编号和原名称一起匹配，只修改名称。原名称已改变时提示刷新后重试，避免覆盖另一位管理员的修改。
 
 **管理员选人。** 部门列表用左连接保留没有主管的部门。每项返回 `id`、`name`、`managerId` 和 `managerName`，空缺时后两项均为 `null`。打开设置主管弹窗后再查本部门已启用员工，返回 `id`、`uid` 和 `userName`。用 `uid` 区分同名员工，用 `id` 提交选择。
 
@@ -1272,7 +1274,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 
 ### S6.1 部门错误码设计评审
 
-2026-12-22 作者确定以下六种业务异常。跨部门指派按候选人与目标部门不匹配处理。缺少必填字段或 ID 格式错误仍按通用参数校验返回 HTTP 400、业务码 `400`。
+2026-12-22 作者确定前六种业务异常。12-30 [改名验收](#s61-部门改名接口验收)补充原名称已变化的冲突。跨部门指派按候选人与目标部门不匹配处理。缺少必填字段或 ID 格式错误仍按通用参数校验返回 HTTP 400、业务码 `400`。
 
 | 场景 | HTTP 状态码 | 业务码 |
 | --- | --- | --- |
@@ -1282,6 +1284,7 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 | 指定的员工已停用 | 409 | `40903` |
 | 指定的员工不属于当前部门 | 400 | `40001` |
 | 当前主管与提交的原主管不一致 | 409 | `40904` |
+| 当前部门名称与提交的原名称不一致 | 409 | `40905` |
 
 **设计评审通过。** 检索 API 和 Web 源码，六个编号均未被占用。用 Node 在内存中构造六种异常，经现有[异常过滤器](../../apps/api/src/common/filters/error-response.filter.ts)和 [Web 错误处理](../../apps/web/src/api/http/errors.ts)核对，6/6 保留状态码、业务码、提示和请求 ID。跨部门指派显式提供 `40001` 和指向 `managerId` 的字段错误时，两者都能保留。单独使用[通用校验](../../apps/api/src/common/validation/validation-exception.ts#L21)时业务码为 `400`。本次只验证公共错误处理，部门接口、数据库和页面尚未验收。
 
@@ -1393,3 +1396,53 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 - **当前源码** 在 `apps/api` 运行 `pnpm typecheck`、`pnpm lint`，均在服务第 53 行报对象语法错误。沿用上次 Vitest 命令，部门请求和实体单测 11/11 通过，部门接口和权限集成测试均因同一语法错误未能执行。
 - **仅用于定位问题的内存试验** 用 TypeScript 和 Vitest 在内存中只补上第 53 行缺少的对象属性名，未改源码。类型检查仍报告查询结果可能为空。部门接口测试 10/12 通过，新增接口文档和改名权限检查恢复，模拟服务下无效编号返回 201，改名文档缺少路径参数。
 - **同一内存试验的连库结果** 在本机 `expense_test` 运行 `test/expense-type-permissions.integration-spec.ts`，13/18 通过。正常改名和部门不存在都返回 500，原名保存和重名都返回 201，两个部门并发改为同名都返回 500。主管和员工归属未能验证。临时空间已清理，公共表仍为 4 个部门、50 名员工。
+
+### S6.1 部门改名接口文档
+
+2026-12-30 补充[改名说明](../../apps/api/src/modules/organization/departments.openapi.ts#L44)和[接口测试](../../apps/api/test/departments.e2e-spec.ts#L140)。成功响应的 `data` 要求 `id` 和 `name`，不要求主管字段。[Controller](../../apps/api/src/modules/organization/departments.controller.ts#L48) 尚未挂载说明，仍在第 3 步。
+
+- 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --config ./vitest.config.e2e.ts test/departments.e2e-spec.ts`，11/12 通过。改名文档的部门编号缺少 UUID 格式。仅在 Vitest 内存中挂载说明后，同组 12/12 通过。
+- `tsc --noEmit --incremental false -p tsconfig.json` 及改动文件的 oxlint、Prettier 检查通过。本次未复验数据库，也未重新生成前端类型。
+
+### S6.1 部门改名接口复验
+
+2026-12-30 作者已在[改名接口](../../apps/api/src/modules/organization/departments.controller.ts#L48)挂载说明。复查 `ce0b961` 之后至 `b755616` 的改名变更和当前工作区。用实际源码复验，参数、权限、返回值、重名和不存在的部门均符合约定。仍在第 3 步。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot`，接口测试追加 `--config ./vitest.config.e2e.ts` | 单测 233/233、接口 143/143 通过。单独复跑[部门接口](../../apps/api/test/departments.e2e-spec.ts#L140) 12/12 通过，改名路径参数和响应结构已生成 |
+| 显式指定本机 `expense_test`，上述 Vitest 命令改用 `--config ./vitest.config.integration.ts` | 219/219 通过。[改名测试](../../apps/api/test/expense-type-permissions.integration-spec.ts#L277)补验普通员工被拒且数据不变、成功响应只在 `data` 中返回编号和去掉首尾空格的名称。保存原名成功，主管和员工归属保留。部门不存在返回 40403，重名返回 40902。两个部门同时改为相同名称只有一个成功 |
+| 用测试环境 API 连续两次运行 `pnpm --filter @xinghe/web run api:generate`，再运行 `pnpm --filter @xinghe/web run test` | [前端类型](../../apps/web/src/generated/openapi.ts#L560)两次生成结果一致，Web 110/110 通过。两端类型检查、lint、构建和相关文件 Prettier 检查通过。Vite 构建关闭环境文件加载，仍有一个 524.64 kB 的文件超过 500 kB |
+
+**额外观察，未计入上表。** 在 Vitest 内存中追加一项连库试验，两名管理员同时将同一个部门分别改成「技术一部」和「技术二部」。两次都返回 200，本次最终保留「技术二部」。[更新条件](../../apps/api/src/modules/organization/departments.service.ts#L54)只检查部门编号。[保存主管](#s61-部门维护)已约定核对原主管，改名时是否也需核对原名称仍待确认。本次未修改后端业务逻辑。
+
+测试前后公共表均为 4 个部门、50 名员工、8 条迁移，权限测试临时空间已清理。未改开发库，未做部门页面联调。
+
+### S6.1 部门改名并发复查
+
+2026-12-30 **未通过，仍在第 3 步。** 复查作者新增的原名称校验。[条件更新](../../apps/api/src/modules/organization/departments.service.ts#L54)已防止两个管理员用同一原名称互相覆盖。还需修正两处。
+
+1. 新增和改名共用[请求校验](../../apps/api/src/modules/organization/DTO/create-department.dto.ts#L5)，导致新增也要求原名称。新增只收 `name`，改名应同时要求 `oldName` 和 `name`。
+2. [更新 0 行](../../apps/api/src/modules/organization/departments.service.ts#L57)时仍需按编号确认部门是否存在。不存在时保留 404 和业务码 40403，存在但原名已变化时应返回 409，提示刷新后重试，与新名称已占用的 40902 区分。
+
+在 `apps/api` 运行 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache`，按下表指定测试。补充了原名必填、请求文档和两名管理员同时改名的检查，未改业务实现。
+
+| 验证范围 | 结果 |
+| --- | --- |
+| `test/unit/create-department.dto.spec.ts test/unit/department-entity.spec.ts` | 8/11 通过。新增 1、21、100 字的合法名称均因缺少原名失败 |
+| `--config ./vitest.config.e2e.ts test/departments.e2e-spec.ts` | 12/14 通过。正常新增返回 400，新增文档也要求原名 |
+| 本机 `expense_test` 使用 `--config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts` | 16/20 通过。新增的正常、重名、并发重名三项被 400 阻断。[两名管理员同时改名](../../apps/api/test/expense-type-permissions.integration-spec.ts#L345)一人成功，主管和成功写入的名称保留，另一人误收 404「部门不存在」。其余 6 项改名测试通过 |
+
+API 的 `pnpm run typecheck`、`pnpm run lint` 和相关文件 Prettier 检查通过。测试后确认权限测试临时空间已清理，公共表仍为 4 个部门、50 名员工。本轮未跑全量测试。[前端改名类型](../../apps/web/src/generated/openapi.ts#L560)仍只有 `name`，待请求校验和冲突说明修正后重新生成。
+
+### S6.1 部门改名接口验收
+
+2026-12-30 **通过，仍在第 3 步。** 按作者委托修复新增和改名，复核至 `78da62f`。[新增](../../apps/api/src/modules/organization/departments.controller.ts#L41)只收名称，[改名请求](../../apps/api/src/modules/organization/DTO/update-department.dto.ts)同时要求原名称和新名称。[更新](../../apps/api/src/modules/organization/departments.service.ts#L54)未匹配时再按编号查部门，只有部门不存在才返回 40403。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 复跑上次失败的三组测试，再用 `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache --reporter=dot` 和追加 `--config ./vitest.config.e2e.ts` 的命令跑全量单测和接口测试 | 部门单测 11/11、部门接口 16/16、权限集成 20/20 通过。全量单测 233/233、接口 147/147 通过，新增和改名的请求字段及错误说明符合约定 |
+| 显式指定本机 `expense_test`，上述 Vitest 命令改用 `--config ./vitest.config.integration.ts` | 220/220 通过。[同一部门并发改名](../../apps/api/test/expense-type-permissions.integration-spec.ts#L345)只有一次成功，另一人收到 HTTP 409 和业务码 40905，提示刷新后重试。两个部门争用同一名称时仍返回 40902。主管和员工归属保留 |
+| 测试 API 启动后连续两次执行 `pnpm --filter @xinghe/web run api:generate`，再运行 `pnpm --filter @xinghe/web run test`、`pnpm typecheck`、`pnpm lint`、相关文件 Prettier 检查和两端构建 | [生成类型](../../apps/web/src/generated/openapi.ts#L560)两次结果一致，Web 测试 110/110 通过，静态检查和构建通过。Vite 构建关闭环境文件加载，仍提示一个 524.64 kB 文件超过 500 kB |
+
+测试后公共表仍为 4 个部门、50 名员工、8 条迁移，权限测试临时空间已清理。未改开发库，部门页面尚未联调。下一项是查询本部门已启用员工，供管理员选择主管。
