@@ -268,6 +268,72 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
     })
   })
 
+  describe('修改部门名称', () => {
+    const departments = db.getRepository(DepartmentEntity)
+    const employees = db.getRepository(EmployeeEntity)
+    const managerId = randomUUIDv7()
+    const memberId = randomUUIDv7()
+    const staff = draftApplicants(managerId, memberId)
+    const other = { id: randomUUIDv7(), name: '市场部', managerId: null }
+    let id: string
+
+    beforeEach(async () => {
+      // 单独准备有主管和普通员工的部门，避免改名影响其他权限用例的账号。
+      await staff.insert(db)
+      id = (await employees.findOneByOrFail({ id: managerId })).departmentId
+      await departments.update(id, { name: '技术部', managerId })
+      await departments.insert(other)
+    })
+
+    afterEach(async () => {
+      await staff.remove(db)
+      await departments.delete(other.id)
+    })
+
+    function rename(target: string, name: string) {
+      return applicants
+        .requestAs(app, admin)
+        .post(`/api/v1/departments/${target}/update`)
+        .send({ name })
+    }
+
+    it('只改指定部门的名称，保留原主管和员工归属', async () => {
+      await rename(id, ' 技术研发部 ').expect(200)
+      expect(await departments.findOneByOrFail({ id })).toEqual({
+        id,
+        name: '技术研发部',
+        managerId,
+      })
+      expect(await departments.findOneByOrFail({ id: other.id })).toEqual(other)
+      expect(await employees.countBy({ departmentId: id })).toBe(2)
+    })
+
+    it('保存原名返回 200，不把自身判为重名', async () => {
+      await rename(id, '技术部').expect(200)
+      expect(await departments.findOneByOrFail({ id })).toEqual({ id, name: '技术部', managerId })
+    })
+
+    it('部门不存在时返回业务码 40403，不能把路径不存在当成通过', async () => {
+      const response = await rename(randomUUIDv7(), '技术研发部').expect(404)
+      expect(response.body.code).toBe(40403)
+    })
+
+    it('与其他部门重名返回 40902，两个部门均不变', async () => {
+      const response = await rename(id, other.name).expect(409)
+      expect(response.body.code).toBe(40902)
+      expect(await departments.findOneByOrFail({ id })).toEqual({ id, name: '技术部', managerId })
+      expect(await departments.findOneByOrFail({ id: other.id })).toEqual(other)
+    })
+
+    it('两个部门并发改成同一名称时只有一个成功', async () => {
+      const name = '运营部'
+      const responses = await Promise.all([rename(id, name), rename(other.id, name)])
+      const [changed, conflict] = responses.sort((a, b) => a.status - b.status)
+      expect([changed.status, conflict.status, conflict.body.code]).toEqual([200, 409, 40902])
+      expect(await departments.countBy({ name })).toBe(1)
+    })
+  })
+
   it('只撤销角色的新增权限后，原凭证不能新增，仍能修改', async () => {
     const client = applicants.requestAs(app, admin)
     const { body } = await client.post(types).send({ name: '办公' }).expect(201)

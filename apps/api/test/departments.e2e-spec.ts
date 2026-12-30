@@ -15,6 +15,7 @@ describe('部门接口 (e2e)', () => {
   const hasPermission = vi.fn<PermissionService['hasPermission']>()
   const findAll = vi.fn<DepartmentsService['findAll']>()
   const create = vi.fn<DepartmentsService['create']>()
+  const update = vi.fn<DepartmentsService['update']>()
   let app: INestApplication<App>
 
   beforeAll(async () => {
@@ -23,7 +24,7 @@ describe('部门接口 (e2e)', () => {
       .overrideProvider(PermissionService)
       .useValue({ hasPermission })
       .overrideProvider(DepartmentsService)
-      .useValue({ findAll, create })
+      .useValue({ findAll, create, update })
       .compile()
     app = fixture.createNestApplication({ logger: false })
     configureApp(app)
@@ -81,6 +82,8 @@ describe('部门接口 (e2e)', () => {
       .get('/api/v1/openapi.json')
       .expect(200)
     const operation = document.paths[path].post
+    // 改名与新增注册在同一路径时，文档会丢掉新增操作的响应结构。
+    expect(operation.operationId).toBe('DepartmentsController_create')
     expect(operation.security ?? document.security ?? []).toContainEqual({ bearer: [] })
     expect(operation.requestBody.required).toBe(true)
     const contract = (payload: { content: Record<string, { schema: object }> }) =>
@@ -98,6 +101,55 @@ describe('部门接口 (e2e)', () => {
     expect(conflict.safeParse({ code: 40902, message: '部门名称已存在', requestId }).success).toBe(
       true,
     )
+  })
+
+  describe('修改部门名称', () => {
+    const id = randomUUIDv7()
+    const url = `${path}/${id}/update`
+
+    it('缺少改名权限时返回 40302，不执行新增或修改', async () => {
+      hasPermission.mockResolvedValue(false)
+      const response = await requestAs(app, employeeId)
+        .post(url)
+        .send({ name: '研发部' })
+        .expect(403)
+      expect(hasPermission).toHaveBeenCalledExactlyOnceWith(employeeId, 'department:update')
+      expect(response.body.code).toBe(40302)
+      expect(update).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { reason: '部门编号格式错误', target: `${path}/invalid/update`, input: { name: '研发部' } },
+      { reason: '名称全是空白', target: url, input: { name: '  ' } },
+      {
+        reason: '改名时同时指定主管',
+        target: url,
+        input: { name: '研发部', managerId: employeeId },
+      },
+    ])('$reason 时返回 400，不写入', async ({ target, input }) => {
+      hasPermission.mockResolvedValue(true)
+      await requestAs(app, employeeId).post(target).send(input).expect(400)
+      expect(update).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('OpenAPI 单独声明改名路径、部门编号和成功、找不到部门、重名的响应', async () => {
+      const { body } = await requestAs(app, employeeId).get('/api/v1/openapi.json').expect(200)
+      const operation = body.paths[`${path}/{id}/update`]?.post
+      expect(operation).toBeDefined()
+      expect(operation.parameters).toContainEqual(
+        expect.objectContaining({ name: 'id', in: 'path', required: true }),
+      )
+      expect(operation.requestBody.required).toBe(true)
+      for (const status of ['200', '404', '409']) {
+        expect(operation.responses[status], status).toHaveProperty([
+          'content',
+          'application/json',
+          'schema',
+        ])
+      }
+    })
   })
 
   it('缺少 department:read 时返回 40302，不查询部门', async () => {
