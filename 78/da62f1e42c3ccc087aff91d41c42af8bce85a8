@@ -1,0 +1,20 @@
+apps/web/src/generated/openapi.ts
+  s_a1e6bfbe012f9f::t_1ff38e0eeb3565 573-574,596,640
+  s_a1e6bfbe012f9f::t_8cf64e0a17b908 47-66,299-303,529-572,575-595,620-630
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "78da62f1e42c3ccc087aff91d41c42af8bce85a8",
+  "prompts": {},
+  "sessions": {
+    "s_a1e6bfbe012f9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c4f3-2b5a-7900-92cc-67d522b012ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
