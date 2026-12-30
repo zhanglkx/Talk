@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common'
 import { DepartmentDocs } from '@/modules/organization/departments.openapi.js'
 import { DepartmentsService } from '@/modules/organization/departments.service.js'
 import {
@@ -26,5 +36,15 @@ export class DepartmentsController {
   @DepartmentDocs.create()
   create(@Body({ schema: createDepartmentSchema }) dto: CreateDepartmentDto) {
     return this.departmentsService.create(dto.name)
+  }
+
+  @Post(':id/update')
+  @RequirePermission('department:update')
+  @HttpCode(HttpStatus.OK)
+  update(
+    @Body({ schema: createDepartmentSchema }) dto: CreateDepartmentDto,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.departmentsService.update(id, dto)
   }
 }
