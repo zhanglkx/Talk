@@ -1,0 +1,27 @@
+apps/api/src/modules/organization/departments.controller.ts
+  h_67f487dacd1d7d 5-8,10,40-49
+  s_262943844473ae::t_4dc2b8f23ae7ce 1-4,9,11
+apps/api/src/modules/organization/departments.service.ts
+  h_67f487dacd1d7d 2,8,47-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "207e56807db503ce58fae357d247e083a02516f7",
+  "prompts": {},
+  "humans": {
+    "h_67f487dacd1d7d": {
+      "author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  },
+  "sessions": {
+    "s_262943844473ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bd2e-fd83-7b02-8b93-afe7948aae18",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "zhanglkx <zhanglkx@foxmail.com>"
+    }
+  }
+}
