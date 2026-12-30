@@ -201,10 +201,16 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
       { id: expect.any(String), name: expect.any(String), managerId: null, managerName: null },
     ])
     await client.post(types).send({ name: '培训' }).expect(201)
-    await db.manager.delete(EmployeeRoleEntity, { employeeId: secondAdmin, roleId: adminRoleId })
-    await expectDenied(client.get(departments))
-    await expectDenied(client.post(types).send({ name: '再次培训' }))
-    await client.get(types).expect(200)
+    const grant = { employeeId: secondAdmin, roleId: adminRoleId }
+    await db.manager.delete(EmployeeRoleEntity, grant)
+    try {
+      await expectDenied(client.get(departments))
+      await expectDenied(client.post(types).send({ name: '再次培训' }))
+      await client.get(types).expect(200)
+    } finally {
+      // 后续并发改名需要两名有权限的管理员，避免撤权结果影响其他用例。
+      await db.manager.insert(EmployeeRoleEntity, grant)
+    }
   })
 
   describe('新增部门', () => {
@@ -290,15 +296,26 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
       await departments.delete(other.id)
     })
 
-    function rename(target: string, name: string) {
+    function rename(target: string, oldName: string, name: string, employeeId = admin) {
       return applicants
-        .requestAs(app, admin)
+        .requestAs(app, employeeId)
         .post(`/api/v1/departments/${target}/update`)
-        .send({ name })
+        .send({ oldName, name })
     }
 
+    it('普通员工不能改名，部门名称和主管保持不变', async () => {
+      const response = await rename(id, '技术部', '技术研发部', employee).expect(403)
+      expect(response.body.code).toBe(40302)
+      expect(await departments.findOneByOrFail({ id })).toEqual({ id, name: '技术部', managerId })
+    })
+
     it('只改指定部门的名称，保留原主管和员工归属', async () => {
-      await rename(id, ' 技术研发部 ').expect(200)
+      const response = await rename(id, '技术部', ' 技术研发部 ').expect(200)
+      // 对照改名文档核实真实响应，避免只查数据库漏掉返回字段或名称空格问题。
+      expect(response.body).toStrictEqual({
+        data: { id, name: '技术研发部' },
+        requestId: response.get('X-Request-Id'),
+      })
       expect(await departments.findOneByOrFail({ id })).toEqual({
         id,
         name: '技术研发部',
@@ -309,25 +326,49 @@ describe('报销类型接口权限与草稿归属（PostgreSQL）', () => {
     })
 
     it('保存原名返回 200，不把自身判为重名', async () => {
-      await rename(id, '技术部').expect(200)
+      await rename(id, '技术部', '技术部').expect(200)
       expect(await departments.findOneByOrFail({ id })).toEqual({ id, name: '技术部', managerId })
     })
 
     it('部门不存在时返回业务码 40403，不能把路径不存在当成通过', async () => {
-      const response = await rename(randomUUIDv7(), '技术研发部').expect(404)
+      const response = await rename(randomUUIDv7(), '技术部', '技术研发部').expect(404)
       expect(response.body.code).toBe(40403)
     })
 
     it('与其他部门重名返回 40902，两个部门均不变', async () => {
-      const response = await rename(id, other.name).expect(409)
+      const response = await rename(id, '技术部', other.name).expect(409)
       expect(response.body.code).toBe(40902)
       expect(await departments.findOneByOrFail({ id })).toEqual({ id, name: '技术部', managerId })
       expect(await departments.findOneByOrFail({ id: other.id })).toEqual(other)
     })
 
+    it('两名管理员按同一原名改同一部门，只有一人成功，另一人收到修改冲突', async () => {
+      const responses = await Promise.all([
+        rename(id, '技术部', '技术一部', admin),
+        rename(id, '技术部', '技术二部', secondAdmin),
+      ])
+      const [changed, conflict] = responses.sort((a, b) => a.status - b.status)
+      expect(changed.status).toBe(200)
+      expect(await departments.findOneByOrFail({ id })).toEqual({
+        id,
+        name: changed.body.data.name,
+        managerId,
+      })
+      // 部门仍存在，且新名称没有被占用，原名称过期应单独提示刷新。
+      expect(conflict.status, conflict.body.message).toBe(409)
+      expect(conflict.body).toStrictEqual({
+        code: 40905,
+        message: '部门名称已被修改，请刷新后重试',
+        requestId: conflict.get('X-Request-Id'),
+      })
+    })
+
     it('两个部门并发改成同一名称时只有一个成功', async () => {
       const name = '运营部'
-      const responses = await Promise.all([rename(id, name), rename(other.id, name)])
+      const responses = await Promise.all([
+        rename(id, '技术部', name),
+        rename(other.id, other.name, name),
+      ])
       const [changed, conflict] = responses.sort((a, b) => a.status - b.status)
       expect([changed.status, conflict.status, conflict.body.code]).toEqual([200, 409, 40902])
       expect(await departments.countBy({ name })).toBe(1)

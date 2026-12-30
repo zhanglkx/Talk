@@ -15,6 +15,10 @@ import {
   createDepartmentSchema,
   type CreateDepartmentDto,
 } from '@/modules/organization/DTO/create-department.dto.js'
+import {
+  updateDepartmentSchema,
+  type UpdateDepartmentDto,
+} from '@/modules/organization/DTO/update-department.dto.js'
 import { PermissionGuard } from '@/modules/rbac/permission.guard.js'
 import { RequirePermission } from '@/modules/rbac/require-permission.decorator.js'
 
@@ -41,8 +45,9 @@ export class DepartmentsController {
   @Post(':id/update')
   @RequirePermission('department:update')
   @HttpCode(HttpStatus.OK)
+  @DepartmentDocs.update()
   update(
-    @Body({ schema: createDepartmentSchema }) dto: CreateDepartmentDto,
+    @Body({ schema: updateDepartmentSchema }) dto: UpdateDepartmentDto,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.departmentsService.update(id, dto)

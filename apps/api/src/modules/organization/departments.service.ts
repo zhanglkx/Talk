@@ -5,9 +5,10 @@ import type { Repository } from 'typeorm'
 import { isUniqueViolation } from '@/common/database/unique-violation.js'
 import { DepartmentEntity } from '@/modules/organization/department.entity.js'
 import type { DepartmentModel } from '@/modules/organization/department.model.js'
-import { CreateDepartmentDto } from '@/modules/organization/DTO/create-department.dto.js'
+import type { UpdateDepartmentDto } from '@/modules/organization/DTO/update-department.dto.js'
 
 const DEPARTMENT_NAME_TAKEN = 40902
+const DEPARTMENT_NAME_CHANGED = 40905
 
 @Injectable()
 export class DepartmentsService {
@@ -45,15 +46,21 @@ export class DepartmentsService {
     return { id, name, managerId: null, managerName: null }
   }
 
-  async update(id: string, dto: CreateDepartmentDto) {
-    const { name } = dto
+  async update(id: string, dto: UpdateDepartmentDto) {
+    const { name, oldName } = dto
 
     try {
-      // 只修改部门名称，避免覆盖已有主管信息
-      const result = await this.departments.update({ id }, { name })
+      // 在同一次更新中核对原名，只写名称，避免覆盖其他管理员的改名或主管设置。
+      const result = await this.departments.update({ id, name: oldName }, { name })
 
-      // 没有匹配到任何部门
+      // 原名过期也会更新 0 行，只有这时才按编号确认部门是否还在。
       if (result.affected === 0) {
+        if (await this.departments.existsBy({ id })) {
+          throw new ConflictException({
+            code: DEPARTMENT_NAME_CHANGED,
+            message: '部门名称已被修改，请刷新后重试',
+          })
+        }
         throw new NotFoundException({
           code: 40403,
           message: '部门不存在',

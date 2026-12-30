@@ -90,6 +90,7 @@ describe('部门接口 (e2e)', () => {
       jsonBodyContract(payload.content['application/json'].schema, document.components.schemas)
     const input = contract(operation.requestBody)
     expect(input.safeParse({ name: '技术部' }).success).toBe(true)
+    expect(input.safeParse({ name: '技术部', oldName: '研发部' }).success).toBe(false)
     expect(input.safeParse({ name: '技术部', managerId: null }).success).toBe(false)
 
     const requestId = randomUUIDv7()
@@ -106,13 +107,11 @@ describe('部门接口 (e2e)', () => {
   describe('修改部门名称', () => {
     const id = randomUUIDv7()
     const url = `${path}/${id}/update`
+    const form = { oldName: '技术部', name: '研发部' }
 
     it('缺少改名权限时返回 40302，不执行新增或修改', async () => {
       hasPermission.mockResolvedValue(false)
-      const response = await requestAs(app, employeeId)
-        .post(url)
-        .send({ name: '研发部' })
-        .expect(403)
+      const response = await requestAs(app, employeeId).post(url).send(form).expect(403)
       expect(hasPermission).toHaveBeenCalledExactlyOnceWith(employeeId, 'department:update')
       expect(response.body.code).toBe(40302)
       expect(update).not.toHaveBeenCalled()
@@ -120,12 +119,16 @@ describe('部门接口 (e2e)', () => {
     })
 
     it.each([
-      { reason: '部门编号格式错误', target: `${path}/invalid/update`, input: { name: '研发部' } },
-      { reason: '名称全是空白', target: url, input: { name: '  ' } },
+      { reason: '部门编号格式错误', target: `${path}/invalid/update`, input: form },
+      { reason: '未提供原名称', target: url, input: { name: form.name } },
+      { reason: '原名称全是空白', target: url, input: { ...form, oldName: '  ' } },
+      { reason: '原名称超过上限', target: url, input: { ...form, oldName: '甲'.repeat(101) } },
+      { reason: '未提供新名称', target: url, input: { oldName: form.oldName } },
+      { reason: '新名称全是空白', target: url, input: { ...form, name: '  ' } },
       {
         reason: '改名时同时指定主管',
         target: url,
-        input: { name: '研发部', managerId: employeeId },
+        input: { ...form, managerId: employeeId },
       },
     ])('$reason 时返回 400，不写入', async ({ target, input }) => {
       hasPermission.mockResolvedValue(true)
@@ -139,15 +142,43 @@ describe('部门接口 (e2e)', () => {
       const operation = body.paths[`${path}/{id}/update`]?.post
       expect(operation).toBeDefined()
       expect(operation.parameters).toContainEqual(
-        expect.objectContaining({ name: 'id', in: 'path', required: true }),
+        expect.objectContaining({
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: expect.objectContaining({ type: 'string', format: 'uuid' }),
+        }),
       )
       expect(operation.requestBody.required).toBe(true)
-      for (const status of ['200', '404', '409']) {
+      const input = jsonBodyContract(
+        operation.requestBody.content['application/json'].schema,
+        body.components.schemas,
+      )
+      expect(input.safeParse(form).success).toBe(true)
+      expect(input.safeParse({ name: form.name }).success).toBe(false)
+      expect(input.safeParse({ oldName: form.oldName }).success).toBe(false)
+      expect(operation.responses['409'].description).toContain('40902')
+      expect(operation.responses['409'].description).toContain('40905')
+      for (const status of ['200', '400', '404', '409', '413']) {
         expect(operation.responses[status], status).toHaveProperty([
           'content',
           'application/json',
           'schema',
         ])
+      }
+
+      // 改名成功只返回编号和名称，误用新增部门的模型会要求额外的主管字段。
+      const success = jsonBodyContract(
+        operation.responses['200'].content['application/json'].schema,
+        body.components.schemas,
+      )
+      const requestId = randomUUIDv7()
+      const data = { id, name: '研发部' }
+      expect(success.safeParse({ data, requestId }).success).toBe(true)
+      for (const key of ['id', 'name']) {
+        expect(success.safeParse({ data: { ...data, [key]: undefined }, requestId }).success).toBe(
+          false,
+        )
       }
     })
   })
