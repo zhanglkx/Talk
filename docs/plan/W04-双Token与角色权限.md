@@ -1372,3 +1372,24 @@ W04 计划增加一份专门用于续期的刷新凭证（Refresh Token）。按
 测试后核对公共表仍为 4 个部门、50 名员工，权限测试临时空间已清理。未改开发库。部门改名、主管设置和页面联调尚未验收。
 
 2026-12-28 提交前复验，`pnpm typecheck` 通过。按上表的 Vitest 命令指定部门请求和实体单测、部门接口测试，并在本机 `expense_test` 筛选「新增部门、部门列表、撤销管理员角色」，分别通过 11/11、7/7、7/7。
+
+### S6.1 修改部门名称草稿评审
+
+2026-12-29 **未通过，仍在第 3 步。** 未提交的[改名接口](../../apps/api/src/modules/organization/departments.controller.ts#L31)与新增使用同一路径。实际请求仍走新增，OpenAPI 却把新增操作标成改名。约定的 `POST /api/v1/departments/:id/update` 未注册，缺少部门编号校验、200 成功状态和独立的接口说明。
+
+| 验证操作 | 结果 |
+| --- | --- |
+| 在 `apps/api` 运行 `pnpm typecheck`、`pnpm build`、`pnpm lint` | 类型检查和构建通过。Lint 失败，Controller 第 34 行未返回或等待更新结果。直接调用时返回 `undefined` |
+| `NODE_ENV=test ./node_modules/.bin/vitest run --no-fsModuleCache` 指定部门请求和实体单测，再用 `--config ./vitest.config.e2e.ts test/departments.e2e-spec.ts` | 单测 11/11 通过。[接口测试](../../apps/api/test/departments.e2e-spec.ts#L85) 6/12 通过。新增文档被覆盖，改名文档缺失，权限和参数测试均收到路由 404 |
+| 启动本机 PostgreSQL 18，指定 `expense_test`，使用上述 Vitest 命令和 `--config ./vitest.config.integration.ts test/expense-type-permissions.integration-spec.ts` | 13/18 通过。[改名 5 项](../../apps/api/test/expense-type-permissions.integration-spec.ts#L271)均被路由 404 阻断，连不存在的部门也只返回业务码 `404`，未返回约定的 `40403` |
+| 用 Node 加载构建产物，在事务临时表中直接调用[改名服务](../../apps/api/src/modules/organization/departments.service.ts#L47) | 传入新名称和原名称均抛出 `UpdateValuesMissingError`，原记录未变。查询使用新名称且未等待结果，更新缺少目标编号和写入字段。部门不存在及重名的业务错误尚未处理 |
+
+仅补测试和评审记录。原名保存按成功返回 200 编写用例。改名后的主管和员工归属、重名与并发冲突均待修复后复验。临时表已回滚，临时测试空间已清理，公共表仍为 4 个部门、50 名员工。未改开发库。
+
+### S6.1 修改部门名称复查
+
+2026-12-29 **未通过，仍在第 3 步。** [Controller](../../apps/api/src/modules/organization/departments.controller.ts#L31)已分开新增和改名路径，并返回服务调用结果。[Service](../../apps/api/src/modules/organization/departments.service.ts#L47)已等待查询，但仍按新名称查找目标，未接收路径中的部门编号。查不到时分支为空，查到同名部门时会选中已有同名部门。
+
+- **当前源码** 在 `apps/api` 运行 `pnpm typecheck`、`pnpm lint`，均在服务第 53 行报对象语法错误。沿用上次 Vitest 命令，部门请求和实体单测 11/11 通过，部门接口和权限集成测试均因同一语法错误未能执行。
+- **仅用于定位问题的内存试验** 用 TypeScript 和 Vitest 在内存中只补上第 53 行缺少的对象属性名，未改源码。类型检查仍报告查询结果可能为空。部门接口测试 10/12 通过，新增接口文档和改名权限检查恢复，模拟服务下无效编号返回 201，改名文档缺少路径参数。
+- **同一内存试验的连库结果** 在本机 `expense_test` 运行 `test/expense-type-permissions.integration-spec.ts`，13/18 通过。正常改名和部门不存在都返回 500，原名保存和重名都返回 201，两个部门并发改为同名都返回 500。主管和员工归属未能验证。临时空间已清理，公共表仍为 4 个部门、50 名员工。
